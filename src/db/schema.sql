@@ -1,0 +1,111 @@
+-- SmartOps database schema
+-- One WhatsApp bot number serves many businesses. Each business is identified
+-- by the phone number of the owner who messages the bot (owner_whatsapp_number).
+
+CREATE TABLE IF NOT EXISTS businesses (
+  id                     BIGSERIAL PRIMARY KEY,
+  owner_whatsapp_number  TEXT NOT NULL UNIQUE,
+  name                   TEXT NOT NULL,
+  created_at             TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS customers (
+  id           BIGSERIAL PRIMARY KEY,
+  business_id  BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  name         TEXT NOT NULL,
+  phone        TEXT,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (business_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS products (
+  id              BIGSERIAL PRIMARY KEY,
+  business_id     BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  name            TEXT NOT NULL,
+  unit            TEXT,
+  price           NUMERIC(12,2),
+  stock_quantity  NUMERIC(12,2) NOT NULL DEFAULT 0,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (business_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS sales (
+  id               BIGSERIAL PRIMARY KEY,
+  business_id      BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  customer_id      BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  product_id       BIGINT REFERENCES products(id) ON DELETE SET NULL,
+  product_name_raw TEXT NOT NULL,
+  amount           NUMERIC(12,2) NOT NULL,
+  quantity         NUMERIC(12,2),
+  payment_method   TEXT,
+  raw_message      TEXT NOT NULL,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_sales_business_created ON sales (business_id, created_at);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id           BIGSERIAL PRIMARY KEY,
+  business_id  BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  description  TEXT NOT NULL,
+  amount       NUMERIC(12,2) NOT NULL,
+  raw_message  TEXT NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_expenses_business_created ON expenses (business_id, created_at);
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id                BIGSERIAL PRIMARY KEY,
+  business_id       BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  product_id        BIGINT REFERENCES products(id) ON DELETE SET NULL,
+  product_name_raw  TEXT NOT NULL,
+  change_quantity   NUMERIC(12,2) NOT NULL, -- positive = restock, negative = removal
+  movement_type     TEXT NOT NULL CHECK (movement_type IN ('restock', 'sale', 'adjustment')),
+  raw_message       TEXT NOT NULL,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_stock_business_created ON stock_movements (business_id, created_at);
+
+CREATE TABLE IF NOT EXISTS deliveries (
+  id             BIGSERIAL PRIMARY KEY,
+  business_id    BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  customer_name  TEXT NOT NULL,
+  location       TEXT,
+  phone          TEXT,
+  amount         NUMERIC(12,2),
+  status         TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'completed')),
+  raw_message    TEXT NOT NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  completed_at   TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_deliveries_business_created ON deliveries (business_id, created_at);
+
+-- Repayments against credit sales (sales with payment_method "credit").
+-- What a customer owes = their credit sales minus these; see db/credit.ts.
+CREATE TABLE IF NOT EXISTS credit_payments (
+  id           BIGSERIAL PRIMARY KEY,
+  business_id  BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  customer_id  BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  amount       NUMERIC(12,2) NOT NULL,
+  raw_message  TEXT NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_credit_payments_business_created ON credit_payments (business_id, created_at);
+
+-- Automatic summaries each owner switched on (SUMMARY DAILY ON 20:00 ...).
+-- Sent at send_time on the last day of each period; last_sent_for records the
+-- day it went out so it's sent once even with several servers running.
+CREATE TABLE IF NOT EXISTS summary_schedules (
+  business_id    BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  period         TEXT NOT NULL CHECK (period IN ('DAY', 'WEEK', 'MONTH', 'QUARTER', 'HALF', 'YEAR')),
+  send_time      TIME NOT NULL DEFAULT '20:00',
+  last_sent_for  DATE,
+  PRIMARY KEY (business_id, period)
+);
+
+-- WhatsApp message IDs already handled, so Meta's retries don't double-record.
+-- ponytail: grows forever; prune rows older than a few days if it ever matters.
+CREATE TABLE IF NOT EXISTS processed_messages (
+  wamid        TEXT PRIMARY KEY,
+  received_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

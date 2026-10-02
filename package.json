@@ -1,0 +1,27 @@
+{
+  "name": "smartops",
+  "version": "0.1.0",
+  "description": "WhatsApp-operated business record & automation system (SALE, EXPENSE, STOCK, DELIVERY, CUSTOMER, REPORT)",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "migrate": "tsx src/db/migrate.ts",
+    "test": "tsx test/parser.test.ts && tsx test/signature.test.ts && tsx test/client.test.ts && tsx test/dates.test.ts && tsx test/statement.test.ts"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "pdfkit": "^0.15.2",
+    "pg": "^8.12.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.14.10",
+    "@types/pdfkit": "^0.17.6",
+    "@types/pg": "^8.11.6",
+    "tsx": "^4.16.2",
+    "typescript": "^5.5.4"
+  }
+}

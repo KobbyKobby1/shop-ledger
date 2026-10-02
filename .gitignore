@@ -1,0 +1,9 @@
+node_modules/
+dist/
+
+# Secrets: real credentials live in .env (see .env.example), never in git.
+.env
+.env.*
+!.env.example
+
+*.log

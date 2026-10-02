@@ -1,0 +1,265 @@
+# SmartOps
+
+WhatsApp-operated business records for small shops — record sales, expenses,
+stock, deliveries, customers and credit by texting a WhatsApp number, and get
+reports and PDF statements back. No website or app required. Built on Meta's
+official WhatsApp Business Cloud API.
+
+## How it works
+
+One WhatsApp Business number serves every shop owner who uses it. Each owner
+is identified by their own phone number — the first time they message the
+bot, they register their business name, and from then on every command they
+send is recorded under their own account.
+
+```text
+Owner texts:  s 3 fried rice, ama, momo
+Bot replies:  Sale #231 recorded
+              Amount: GHS 150.00
+              Product: Fried Rice x3
+              Customer: Ama
+              Payment: momo
+              Today's sales: GHS 820.00
+              [Undo] [Today's report]
+```
+
+## Commands
+
+| Command | Format | Example |
+|---|---|---|
+| Register (first message only) | `REGISTER <business name>` | `REGISTER Ama's Kitchen` |
+| Sale | `SALE <amount> \| <product> \| <customer> \| <payment>` | `SALE 150 \| Fried Rice \| Ama \| MoMo` |
+| Sale by quantity | `SALE <qty> <product> \| <customer> \| <payment>` | `SALE 3 Fried Rice \| Ama \| MoMo` |
+| Sale with unit price | `SALE <qty>x<price> \| <product> \| ...` | `SALE 3x50 \| Fried Rice` |
+| Sale on credit | `SALE <amount> \| <product> \| <customer> \| CREDIT` | `SALE 150 \| Fried Rice \| Kwame \| CREDIT` |
+| Set price | `PRICE <product> <amount>` | `PRICE Fried Rice 50` |
+| List prices | `PRICE` | `PRICE` |
+| Credit repayment | `PAID <customer> <amount>` | `PAID Kwame 50` |
+| Who owes you | `OWED` or `OWED <customer>` | `OWED Kwame` |
+| Expense | `EXPENSE <amount> \| <description>` | `EXPENSE 80 \| Gas refill` |
+| Stock in / out | `STOCK ADD <qty> \| <product>` / `STOCK REMOVE ...` | `STOCK ADD 20 \| Fried Rice` |
+| Delivery | `DELIVERY \| <customer> \| <location> \| <phone> \| <amount>` | `DELIVERY \| Kwame \| East Legon \| 055XXXXXXX \| GHS 40` |
+| Mark delivered | `DELIVERY DONE <id>` | `DELIVERY DONE 12` |
+| Add customer | `CUSTOMER ADD \| <name> \| <phone>` | `CUSTOMER ADD Ama 055XXXXXXX` |
+| Report | `REPORT [period or dates]` | `REPORT`, `REPORT LAST MONTH`, `REPORT 1/9 - 30/9` |
+| Statement (totals + PDF) | `STATEMENT [period or dates]` | `STATEMENT 1/9/2026 - 30/9/2026` |
+| Automatic summaries | `SUMMARY <period> ON [time]` | `SUMMARY DAILY ON 21:30`, `SUMMARY OFF` |
+| Undo | `UNDO` (or `UNDO SALE #12`) | `UNDO` |
+| Fix a record | `EDIT <new details>` (or `EDIT SALE #12 ...`) | `EDIT 150 \| Fried Rice` |
+| Help / menu | `HELP` (or `hi`, `menu`) | `HELP` |
+
+Only the first field or two of each command is required. To skip a middle
+field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
+
+### Typing on a phone
+
+- **Separators:** commas or new lines work instead of `|`
+  (`s 150, fried rice, ama, momo`); a comma inside a number like `1,450` stays
+  part of the number.
+- **Shortcuts:** `S`/`SOLD` = SALE, `E`/`SPENT` = EXPENSE, `R` = REPORT,
+  `U` = UNDO, `FIX` = EDIT, `HI`/`MENU` = HELP.
+- **Either order:** `PRICE Fried Rice 50` = `PRICE 50 Fried Rice`;
+  `PAID Kwame 50`, `e 80 gas refill`, `stock add 20 rice`, `sold jollof 30`.
+- **No separators at all** works for sales: `s 2 fried rice ama momo`. The bot
+  splits it using names it already knows — a known payment word at the end
+  (`momo`, `cash`, `credit`...), the longest known product name at the start,
+  or a known customer at the end. If the product *and* customer are both new,
+  it asks *"Which did you mean?"* with a button per reading.
+- **Amounts must look like money** (`150`, `GHS 1,450`, `12.50 cedis`);
+  `-50`, `0` or `3 for 40` are rejected instead of guessed at.
+- **Typos:** `fried rce` asks *"Did you mean Fried Rice?"* with [Yes] /
+  [No, it's new] buttons instead of creating a duplicate — same for customer
+  names, so one person's debt can't split across two spellings. A name in
+  "quotes" is taken exactly as written.
+
+### Prices, stock and credit
+
+- Save a price once (`PRICE Fried Rice 50`), then `SALE 3 Fried Rice` records
+  GHS 150 and takes 3 off stock. A plain total (`SALE 150 | Fried Rice`)
+  counts as quantity 1.
+- With a saved price, `SALE 150 rice` means 150 plates; the reply offers an
+  **[It was GHS 150]** button that fixes it in one tap.
+- For products tracked with `STOCK ADD`, a sale leaving 5 or fewer shows
+  *"⚠️ Only 3 Fried Rice left"*.
+- A sale paid with `CREDIT` (or `owe`, `owing`, `later`, `pay later`, `debt`)
+  is money owed to you. `PAID` records repayments; `OWED` shows who owes what
+  (credit sales minus repayments).
+
+### Fixing mistakes
+
+- **Every reply shows the record's ID** (`Sale #231 recorded`) and comes with
+  **[Undo] [Today's report]** buttons (deliveries: **[Mark delivered] [Undo]**).
+  The Undo button removes that exact record, even from an old message.
+- `UNDO` removes your most recent sale, expense, stock change, delivery or
+  repayment and puts stock back; send it again for the one before.
+- `EDIT 40 | gas` replaces your last record, `EDIT SALE 30 | jollof` your last
+  sale, `EDIT SALE #231 ...` that exact one (the `#` matters: without it a
+  number is part of the new details). If the new details don't make sense,
+  nothing is changed.
+- Every command runs in one database transaction, so a record and its stock
+  change (or an edit's remove-and-replace) are saved completely or not at all.
+
+### Reports, statements and automatic summaries
+
+- **Periods:** `TODAY`, `YESTERDAY`, `WEEK` (Monday–today), `MONTH`, `QUARTER`,
+  `HALF` (Jan–Jun / Jul–Dec), `YEAR`; add `LAST` for the whole previous one
+  (`REPORT LAST MONTH`). `REPORT MENU` shows them as a tappable list.
+- **Any dates** (day/month): `1/9 - 30/9`, `1/9/2026 - 30/9/2026`, `sep 2026`,
+  `jan - mar 2026`, `nov - feb 2026` (across the new year), `2025`,
+  `1 sep - today`.
+- A report shows sales (and how much was on credit), expenses, sales minus
+  expenses, money actually received, top products, and what's owed right now.
+- `STATEMENT` sends the same totals plus a **PDF listing every sale, expense
+  and credit repayment** in the range — printable, for loans, tax or a
+  bookkeeper. Every report has a **[Get PDF statement]** button.
+- **Automatic summaries are off until an owner switches one on:**
+  `SUMMARY DAILY ON` (8pm by default), `SUMMARY MONTHLY ON 21:30`,
+  `SUMMARY TIME 9pm`, `SUMMARY WEEKLY OFF`, `SUMMARY OFF`; `SUMMARY` shows
+  what's on. Each goes out on the last day of its period (weekly on Sunday,
+  monthly on the last day of the month, and likewise quarterly, half-yearly
+  and yearly). Needs a one-time WhatsApp template — see setup step 4.
+
+## Setup
+
+Requires Node.js 18 or newer.
+
+### 1. Database
+
+Create a free Postgres instance — [Supabase](https://supabase.com) or
+[Neon](https://neon.tech) both work. Copy the connection string.
+
+```bash
+cp .env.example .env
+# fill in DATABASE_URL with your connection string
+npm install
+npm run migrate
+```
+
+The app always verifies the database's SSL certificate, so the connection
+string needs the right ending (examples in `.env.example`):
+
+- **Neon** — end it with `?sslmode=verify-full`.
+- **Supabase** — download the CA certificate (Project Settings → Database →
+  SSL Configuration), save it next to the app, and end the URL with
+  `?sslmode=verify-full&sslrootcert=./supabase-ca.crt`.
+- **Local Postgres** — `?sslmode=disable`.
+
+If you see `self-signed certificate in certificate chain`, the CA file is
+missing or wrong. Don't switch to `sslmode=no-verify` in production: that
+accepts any certificate, so someone in the middle could read and change your
+data.
+
+**Updating an existing database:** run `npm run migrate` again after pulling
+new code. It only creates tables that don't exist yet, so it's safe to rerun
+and leaves your data alone.
+
+### 2. WhatsApp Cloud API (Meta)
+
+1. Go to [developers.facebook.com](https://developers.facebook.com), create
+   an app, and add the **WhatsApp** product.
+2. Under WhatsApp → API Setup you'll get a temporary access token, a phone
+   number ID, and a test WhatsApp number you can message from your own phone
+   immediately (no cost, no approval needed for testing).
+3. Copy the token and phone number ID into `.env`.
+4. Copy the **App secret** (App settings → Basic) into `WHATSAPP_APP_SECRET`.
+   The webhook rejects any POST whose `X-Hub-Signature-256` doesn't match it,
+   so fake messages can't be injected.
+5. Make up any random string for `WHATSAPP_VERIFY_TOKEN` — you'll enter the
+   same string in Meta's dashboard in the next step.
+
+### 3. Run it locally and expose it
+
+```bash
+npm run dev
+```
+
+Meta needs to reach your webhook over the public internet even in
+development. Easiest option while testing: run `ngrok http 3000` (or
+similar) and use the `https://...ngrok-free.app/webhook` URL it gives you.
+
+In Meta's dashboard → WhatsApp → Configuration:
+
+- **Callback URL**: `https://<your-tunnel-or-domain>/webhook`
+- **Verify token**: the same string you put in `WHATSAPP_VERIFY_TOKEN`
+- Subscribe to the `messages` webhook field.
+
+Message the test number from your phone with `REGISTER My Shop` and you
+should get a welcome reply within a couple of seconds.
+
+### 4. Automatic summaries: one-time WhatsApp template
+
+WhatsApp only lets a business message someone first using an **approved
+message template**, and a template can't hold a full report. So a summary
+arrives as a short note with a button; tapping it opens the chat and the full
+report is sent as a normal reply. One template covers every period.
+
+In Meta's WhatsApp Manager → Message templates → Create:
+
+- **Category:** Utility · **Name:** `summary_ready` · **Language:** English
+- **Body:** `Your {{1}} is ready. Tap below to see it.`
+  (sample for {{1}}: `daily summary for 2 Oct 2026`)
+- **Button:** Quick reply, text `View summary`
+
+Once approved (usually within a day), set
+`WHATSAPP_SUMMARY_TEMPLATE=summary_ready`. Until then summaries are sent as
+plain text, which only reaches owners who messaged the bot in the last 24 hours.
+
+### 5. Deploy
+
+Any Node host works (Render, Railway, Fly.io):
+
+- Build command: `npm install && npm run build` · Start command: `npm start`
+- Set the same environment variables as your `.env`.
+- Run `npm run migrate` once against the production database.
+- Point Meta's callback URL at the deployed `/webhook` URL instead of ngrok.
+
+## Tests
+
+```bash
+npm test
+```
+
+Runs the parsing, date/period, webhook signature, WhatsApp payload and PDF
+checks. None of them need a database.
+
+## Project structure
+
+```text
+src/
+  server.ts                 — Express app entry point; starts the summary scheduler
+  db/
+    schema.sql              — table definitions
+    migrate.ts              — applies schema.sql to DATABASE_URL
+    pool.ts                 — Postgres pool + one transaction per command
+    businesses.ts           — business lookup/registration
+    customers.ts, products.ts — lookups and create-if-new helpers
+    credit.ts               — what each customer owes (credit sales minus repayments)
+  whatsapp/
+    client.ts               — sends replies, buttons, documents and templates
+    webhook.ts              — receives messages, verifies signatures, dedupes retries
+    signature.ts            — checks the X-Hub-Signature-256 header
+  commands/
+    router.ts               — dispatches commands; aliases, HELP menu, EDIT
+    parser.ts               — turns WhatsApp text into fields and amounts
+    dates.ts                — report periods and date ranges (Africa/Accra time)
+    names.ts                — finds products/customers, "did you mean" on typos
+    types.ts                — reply and handler types
+    handlers/               — one file per command: sale, expense, stock, delivery,
+                              customer, price, credit (PAID/OWED), undo,
+                              report (REPORT/STATEMENT), summary
+  reports/
+    summary.ts              — report totals and transaction lists for any date range
+    statement-pdf.ts        — the PDF statement
+    scheduler.ts            — sends automatic summaries when they're due
+test/                       — npm test
+```
+
+## Not built yet
+
+- **Real profit:** cost prices per product, so reports show profit, not just
+  sales minus expenses.
+- **Staff access:** employees recording sales from their own numbers, with
+  reports for the owner only.
+- **CSV export** alongside the PDF statement.
+- **Natural language / voice notes** ("I sold 3 sobolo for 45 cedis") — worth
+  adding once real usage shows what owners actually type.
