@@ -23,7 +23,7 @@ app.use('/webhook', webhookRouter);
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 app.listen(PORT, () => {
-  console.log(`SmartOps listening on port ${PORT}`);
+  console.log(`Shop Ledger listening on port ${PORT}`);
   console.log(`Webhook URL to register with Meta: https://<your-domain>/webhook`);
   startSummaryScheduler();
 });

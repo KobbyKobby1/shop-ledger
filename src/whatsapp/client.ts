@@ -42,7 +42,7 @@ export function messageContent(reply: Reply): object {
         button: 'Menu',
         sections: [
           {
-            title: 'SmartOps',
+            title: 'Shop Ledger',
             rows: options.slice(0, 10).map((o) => ({ id: o.id, title: o.title, description: o.description })),
           },
         ],

@@ -114,7 +114,7 @@ export const MENU: ReplyOption[] = [
   { id: 'DELIVERY', title: 'How to add a delivery' },
 ];
 
-export const HELP_TEXT = `SmartOps commands:
+export const HELP_TEXT = `Shop Ledger commands:
 SALE <amount> | <product> | <customer> | <payment>
 SALE <qty> <product> | <customer> | <payment>
 PRICE <product> <amount> (PRICE alone lists them)
@@ -150,7 +150,7 @@ export async function handleIncomingMessage(from: string, text: string): Promise
     const { command, rest } = splitCommand(text);
     if (command === 'REGISTER' && rest) {
       const newBusiness = await createBusiness(from, rest);
-      return { ...HELP, text: `Welcome, ${newBusiness.name}! Your SmartOps account is set up.\n\n${HELP_TEXT}` };
+      return { ...HELP, text: `Welcome, ${newBusiness.name}! Your Shop Ledger account is set up.\n\n${HELP_TEXT}` };
     }
     return `Hi! To get started, tell me your business name like this:\nREGISTER My Shop Name`;
   }

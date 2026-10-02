@@ -1,4 +1,4 @@
--- SmartOps database schema
+-- Shop Ledger database schema
 -- One WhatsApp bot number serves many businesses. Each business is identified
 -- by the phone number of the owner who messages the bot (owner_whatsapp_number).
 

@@ -1,5 +1,5 @@
 {
-  "name": "smartops",
+  "name": "shop-ledger",
   "version": "0.1.0",
   "description": "WhatsApp-operated business record & automation system (SALE, EXPENSE, STOCK, DELIVERY, CUSTOMER, REPORT)",
   "main": "dist/server.js",

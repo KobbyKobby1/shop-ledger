@@ -1,4 +1,4 @@
-# SmartOps
+# Shop Ledger
 
 WhatsApp-operated business records for small shops — record sales, expenses,
 stock, deliveries, customers and credit by texting a WhatsApp number, and get
