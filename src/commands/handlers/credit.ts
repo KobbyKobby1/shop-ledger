@@ -3,12 +3,16 @@ import { getBalance, listDebtors } from '../../db/credit';
 import { splitAmountFirst, parseAmount, formatGHS } from '../parser';
 import { resolveCustomer } from '../names';
 import { CommandHandler, afterRecord } from '../types';
+import { handlePaidTo } from './payables';
 
 /**
  * PAID <amount> | <customer>  -> records a repayment against what they owe
  *                                (also: "paid 50 kwame", "paid kwame 50")
  */
 export const handlePaid: CommandHandler = async (business, rest, rawMessage, ctx) => {
+  // "PAID TO Mama Ngozi 200" is you paying a supplier, not a customer paying you.
+  if (/^to\s/i.test(rest.trim())) return handlePaidTo(business, rest, rawMessage, ctx);
+
   const [amountRaw, customerName] = splitAmountFirst(rest);
   const amount = amountRaw ? parseAmount(amountRaw) : null;
 

@@ -92,6 +92,44 @@ CREATE TABLE IF NOT EXISTS credit_payments (
 );
 CREATE INDEX IF NOT EXISTS idx_credit_payments_business_created ON credit_payments (business_id, created_at);
 
+-- Payables: suppliers the business buys from on credit. A purchase on credit
+-- is an expense with on_credit = true and a supplier; what the business owes
+-- a supplier = those expenses minus supplier_payments (see db/credit.ts).
+CREATE TABLE IF NOT EXISTS suppliers (
+  id           BIGSERIAL PRIMARY KEY,
+  business_id  BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  name         TEXT NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (business_id, name)
+);
+
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS supplier_id BIGINT REFERENCES suppliers(id) ON DELETE SET NULL;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS on_credit BOOLEAN NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS supplier_payments (
+  id           BIGSERIAL PRIMARY KEY,
+  business_id  BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  supplier_id  BIGINT NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+  amount       NUMERIC(12,2) NOT NULL,
+  raw_message  TEXT NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_business_created ON supplier_payments (business_id, created_at);
+
+-- End-of-day cash counts (CLOSE 820): what the owner counted vs what the
+-- records said should be there. One per business per day; re-closing updates it.
+CREATE TABLE IF NOT EXISTS daily_closes (
+  business_id  BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  day          DATE NOT NULL,
+  counted      NUMERIC(12,2) NOT NULL,
+  expected     NUMERIC(12,2) NOT NULL,
+  raw_message  TEXT NOT NULL,
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (business_id, day)
+);
+-- Cash the day started with (CLOSE 820 | start 300); expected includes it.
+ALTER TABLE daily_closes ADD COLUMN IF NOT EXISTS opening NUMERIC(12,2) NOT NULL DEFAULT 0;
+
 -- Automatic summaries each owner switched on (SUMMARY DAILY ON 20:00 ...).
 -- Sent at send_time on the last day of each period; last_sent_for records the
 -- day it went out so it's sent once even with several servers running.

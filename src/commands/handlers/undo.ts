@@ -2,7 +2,9 @@ import { db, withTransaction } from '../../db/pool';
 import { formatGHS } from '../parser';
 import { CommandHandler } from '../types';
 
-export const KINDS = ['sale', 'expense', 'stock', 'delivery', 'payment'] as const;
+// bill = a purchase on credit from a supplier (an expense with on_credit);
+// payout = a payment made to a supplier.
+export const KINDS = ['sale', 'expense', 'bill', 'stock', 'delivery', 'payment', 'payout'] as const;
 export type Kind = (typeof KINDS)[number];
 export interface RecordRef {
   kind: Kind;
@@ -15,11 +17,16 @@ const TABLES: Record<Kind, string> = {
   stock: 'stock_movements',
   delivery: 'deliveries',
   payment: 'credit_payments',
+  bill: 'expenses',
+  payout: 'supplier_payments',
 };
 
+// Expenses and bills share a table; this keeps "expense #5" from matching a bill.
+const KIND_FILTER: Partial<Record<Kind, string>> = { expense: 'AND NOT on_credit', bill: 'AND on_credit' };
+
 /**
- * UNDO              -> deletes the most recent sale, expense, stock change,
- *                      delivery or credit repayment
+ * UNDO              -> deletes the most recent sale, expense, bill, stock change,
+ *                      delivery, or payment (from a customer or to a supplier)
  * UNDO <kind> <id>  -> deletes that exact record (what the Undo button sends,
  *                      so tapping it on an old message can't hit a newer record)
  * Reverses the record's effect on stock, in one transaction so a record is
@@ -50,10 +57,11 @@ export async function findLatest(businessId: number, kind?: Kind): Promise<Recor
   const { rows } = await db.query<RecordRef>(
     `SELECT kind, id FROM (
        SELECT 'sale' AS kind, id, created_at FROM sales WHERE business_id = $1
-       UNION ALL SELECT 'expense', id, created_at FROM expenses WHERE business_id = $1
+       UNION ALL SELECT CASE WHEN on_credit THEN 'bill' ELSE 'expense' END, id, created_at FROM expenses WHERE business_id = $1
        UNION ALL SELECT 'stock', id, created_at FROM stock_movements WHERE business_id = $1
        UNION ALL SELECT 'delivery', id, created_at FROM deliveries WHERE business_id = $1
        UNION ALL SELECT 'payment', id, created_at FROM credit_payments WHERE business_id = $1
+       UNION ALL SELECT 'payout', id, created_at FROM supplier_payments WHERE business_id = $1
      ) records
      WHERE $2::text IS NULL OR kind = $2
      ORDER BY created_at DESC
@@ -64,8 +72,11 @@ export async function findLatest(businessId: number, kind?: Kind): Promise<Recor
 }
 
 export async function recordExists(businessId: number, { kind, id }: RecordRef): Promise<boolean> {
-  // TABLES is a fixed map, so the table name is never user input.
-  const { rows } = await db.query(`SELECT 1 FROM ${TABLES[kind]} WHERE id = $1 AND business_id = $2`, [id, businessId]);
+  // TABLES and KIND_FILTER are fixed maps, so no user input reaches the SQL text.
+  const { rows } = await db.query(
+    `SELECT 1 FROM ${TABLES[kind]} WHERE id = $1 AND business_id = $2 ${KIND_FILTER[kind] ?? ''}`,
+    [id, businessId]
+  );
   return rows.length > 0;
 }
 
@@ -102,13 +113,28 @@ async function undoRecord(businessId: number, kind: Kind, id: string): Promise<s
     return `Undone: sale of ${formatGHS(parseFloat(sale.amount))} (${sale.product_name_raw})`;
   }
 
-  if (kind === 'expense') {
-    const { rows } = await db.query<{ description: string; amount: string }>(
-      'DELETE FROM expenses WHERE id = $1 AND business_id = $2 RETURNING description, amount',
+  if (kind === 'expense' || kind === 'bill') {
+    const { rows } = await db.query<{ description: string; amount: string; supplier: string | null }>(
+      `DELETE FROM expenses e WHERE e.id = $1 AND e.business_id = $2 ${KIND_FILTER[kind]}
+       RETURNING e.description, e.amount, (SELECT name FROM suppliers WHERE id = e.supplier_id) AS supplier`,
       [id, businessId]
     );
     if (!rows[0]) return null;
-    return `Undone: expense of ${formatGHS(parseFloat(rows[0].amount))} (${rows[0].description})`;
+    const amount = formatGHS(parseFloat(rows[0].amount));
+    return kind === 'bill'
+      ? `Undone: bill of ${amount} from ${rows[0].supplier} (${rows[0].description})`
+      : `Undone: expense of ${amount} (${rows[0].description})`;
+  }
+
+  if (kind === 'payout') {
+    const { rows } = await db.query<{ amount: string; name: string }>(
+      `DELETE FROM supplier_payments p USING suppliers s
+       WHERE p.id = $1 AND p.business_id = $2 AND s.id = p.supplier_id
+       RETURNING p.amount, s.name`,
+      [id, businessId]
+    );
+    if (!rows[0]) return null;
+    return `Undone: payment of ${formatGHS(parseFloat(rows[0].amount))} to ${rows[0].name}`;
   }
 
   if (kind === 'stock') {

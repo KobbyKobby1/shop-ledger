@@ -118,7 +118,12 @@ export interface SaleReading {
   product: string;
   customer?: string;
   payment?: string;
+  amount?: number; // a total typed inside the phrase ("jollof kwame 150 momo")
 }
+
+// Joining words people type between the parts ("3 jollof to Kwame for 150 by momo").
+// "with" is deliberately not here: it's part of product names like "jollof with chicken".
+const FILLER_WORDS = new Set(['to', 'for', 'by', 'via', 'on', 'using', 'paid']);
 
 /**
  * Splits a sale typed without separators ("fried rice ama momo") into
@@ -129,6 +134,8 @@ export interface SaleReading {
  * Whatever follows the product is the customer. When none of that settles it
  * (new product and new customer), returns both possible readings so the
  * owner can pick; once the product is known, the same message reads directly.
+ * Joining words ("to", "for", "by"...) are skipped, and a total typed among the
+ * parts is picked up: "jollof to Kwame for 150 momo" -> jollof, Kwame, 150, momo.
  */
 export function splitSalePhrase(
   phrase: string,
@@ -138,22 +145,37 @@ export function splitSalePhrase(
   const products = new Set(known.products.map(norm));
   const customers = new Set(known.customers.map(norm));
   const payments = new Set(known.payments.map(norm));
-  const words = phrase.trim().split(/\s+/);
+  const all = phrase.trim().split(/\s+/);
+  const kept = all.filter((w) => !FILLER_WORDS.has(w.toLowerCase()));
+  const words = kept.length ? kept : all;
   const join = (w: string[]) => w.join(' ');
 
+  // Take one or two words off the end if they're a payment method / an amount.
+  // Always leaves at least one word for the product.
   let payment: string | undefined;
+  let amount: number | undefined;
+  const takePayment = () => {
+    for (const n of [2, 1]) {
+      // Two-word methods first ("mobile money", "pay later").
+      if (!payment && words.length > n && payments.has(norm(join(words.slice(-n))))) payment = join(words.splice(-n));
+    }
+  };
+  takePayment();
   for (const n of [2, 1]) {
-    // Two-word methods first ("mobile money", "pay later"); always leave a product word.
-    if (words.length > n && payments.has(norm(join(words.slice(-n))))) {
-      payment = join(words.splice(-n));
-      break;
+    // "GHS 150" / "150 cedis" before a bare "150".
+    const value = words.length > n ? parseAmount(join(words.slice(-n))) : null;
+    if (amount === undefined && value !== null) {
+      amount = value;
+      words.splice(-n);
     }
   }
+  takePayment(); // "jollof kwame momo 150": payment before the amount
 
   const reading = (product: string[], customer: string[]): SaleReading => ({
     product: join(product),
     ...(customer.length ? { customer: join(customer) } : {}),
     ...(payment ? { payment } : {}),
+    ...(amount !== undefined ? { amount } : {}),
   });
 
   if (words.length === 1) return [reading(words, [])];

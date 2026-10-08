@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { DayRange, TIMEZONE, formatDay, formatRange, today } from '../commands/dates';
-import { Summary, Transaction, moneyReceived } from './summary';
+import { Summary, Transaction, moneyReceived, moneyPaidOut } from './summary';
 
 const money = (n: number) => n.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const when = (d: Date) =>
@@ -37,9 +37,12 @@ export function statementPdf(businessName: string, range: DayRange, s: Summary, 
     ['Sales', s.sales],
     ['  of which on credit', s.creditSales],
     ['Expenses', -s.expenses],
+    ['  of which bought on credit', -s.creditExpenses],
     ['Sales minus expenses', s.sales - s.expenses],
-    ['Credit repaid', s.repayments],
+    ['Credit repaid by customers', s.repayments],
     ['Money received', moneyReceived(s)],
+    ['Paid to suppliers', -s.supplierPayments],
+    ['Money paid out', -moneyPaidOut(s)],
   ];
   doc.fontSize(10);
   for (const [label, value] of totals) {

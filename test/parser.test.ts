@@ -137,3 +137,25 @@ assertEqual(
   [{ product: 'kelewele yaw', payment: 'cash' }, { product: 'kelewele', customer: 'yaw', payment: 'cash' }],
   'splitSalePhrase: new product + new customer -> both readings offered'
 );
+
+// Joining words ("to", "for"...) are skipped, and a total typed among the parts is picked up.
+assertEqual(
+  splitSalePhrase('jollof to kwame for 150 momo', known),
+  [{ product: 'jollof', customer: 'kwame', payment: 'momo', amount: 150 }],
+  'splitSalePhrase: to/for skipped, amount in the middle'
+);
+assertEqual(
+  splitSalePhrase('fried rice for ama by momo', known),
+  [{ product: 'fried rice', customer: 'ama', payment: 'momo' }],
+  'splitSalePhrase: for/by skipped'
+);
+assertEqual(
+  splitSalePhrase('jollof kwame momo GHS 150', known),
+  [{ product: 'jollof', customer: 'kwame', payment: 'momo', amount: 150 }],
+  'splitSalePhrase: payment before the amount, GHS prefix'
+);
+assertEqual(
+  splitSalePhrase('rice with chicken to ama', { ...known, products: [...known.products, 'Rice with Chicken'] }),
+  [{ product: 'rice with chicken', customer: 'ama' }],
+  'splitSalePhrase: "with" stays part of the product name'
+);

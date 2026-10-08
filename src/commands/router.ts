@@ -11,6 +11,8 @@ import { handleSummary } from './handlers/summary';
 import { handleUndo, findLatest, recordExists, undoById, KINDS, Kind, RecordRef } from './handlers/undo';
 import { handlePrice } from './handlers/price';
 import { handlePaid, handleOwed } from './handlers/credit';
+import { handleOwe, handlePaidTo, handleOwing } from './handlers/payables';
+import { handleClose } from './handlers/close';
 import { CommandHandler, Reply, ReplyOption } from './types';
 
 const HANDLERS: Record<string, CommandHandler> = {
@@ -26,6 +28,10 @@ const HANDLERS: Record<string, CommandHandler> = {
   PRICE: handlePrice,
   PAID: handlePaid,
   OWED: handleOwed,
+  OWE: handleOwe,
+  PAIDTO: handlePaidTo,
+  OWING: handleOwing,
+  CLOSE: handleClose,
   EDIT: handleEdit,
 };
 
@@ -36,6 +42,8 @@ const COMMAND_FOR_KIND: Record<Kind, string> = {
   stock: 'STOCK',
   delivery: 'DELIVERY',
   payment: 'PAID',
+  bill: 'OWE',
+  payout: 'PAIDTO',
 };
 
 // "sale #231 ..." targets record 231. The "#" is required: in "sale 150 | rice"
@@ -90,6 +98,8 @@ const ALIASES: Record<string, string> = {
   R: 'REPORT',
   U: 'UNDO',
   DEBTS: 'OWED',
+  DEBTORS: 'OWED',
+  CREDITORS: 'OWING',
   FIX: 'EDIT',
   STATEMENTS: 'STATEMENT',
   SUMMARIES: 'SUMMARY',
@@ -121,6 +131,9 @@ PRICE <product> <amount> (PRICE alone lists them)
 On credit: SALE <amount> | <product> | <customer> | CREDIT
 PAID <customer> <amount>
 OWED (who owes you) or OWED <customer>
+OWE <supplier> <amount> | <what> (you bought on credit)
+PAID TO <supplier> <amount>; OWING (who you owe)
+CLOSE <cash counted> (end-of-day check)
 EXPENSE <amount> | <description>
 STOCK ADD <qty> | <product>  (or STOCK REMOVE)
 DELIVERY | <customer> | <location> | <phone> | <amount>

@@ -31,7 +31,13 @@ const BIG_QUANTITY = 20;
  */
 export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx) => {
   const [leadRaw, ...fields] = splitPipeArgs(rest);
-  const lead = leadRaw ? parseSaleLead(leadRaw) : null;
+  let lead = leadRaw ? parseSaleLead(leadRaw) : null;
+  // "lip gloss to Akos for 40 cash": product first, the amount among the words.
+  // Hand the whole phrase to the splitter below, which picks the amount out.
+  if (!lead && leadRaw && fields.length === 0 && /\s/.test(leadRaw)) {
+    const [reading] = splitSalePhrase(leadRaw, await knownSaleWords(business.id));
+    if (reading.amount !== undefined) lead = { quantity: 1, product: leadRaw };
+  }
   if (!lead) return USAGE;
 
   // When the product name came in the first field, the remaining fields move up one.
@@ -45,22 +51,35 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
   const resendAs = (r: SaleReading, asTotal = false): string | null => {
     const at = rawMessage.lastIndexOf(rest);
     if (at === -1) return null;
-    const head =
-      asTotal || lead.amount !== undefined
-        ? [String(asTotal ? lead.quantity : lead.amount), r.product]
-        : [`${lead.quantity} ${r.product}`];
+    let head: string[];
+    if (asTotal || lead.amount !== undefined) {
+      head = [String(asTotal ? lead.quantity : lead.amount), r.product];
+    } else if (r.amount !== undefined) {
+      // Quantity and a total ("3 jollof ... 150"): send as 3x50 so both survive,
+      // unless the unit price isn't a whole number of pesewas.
+      const unit = r.amount / lead.quantity;
+      head = Number.isInteger(Math.round(unit * 1e6) / 1e4) ? [`${lead.quantity}x${unit}`, r.product] : [String(r.amount), r.product];
+    } else {
+      head = [`${lead.quantity} ${r.product}`];
+    }
     const details = [...head, r.customer ?? '', r.payment ?? ''].join(' | ').replace(/(\s\|\s)+$/, '');
     const text = rawMessage.slice(0, at) + details + rawMessage.slice(at + rest.length);
     return text.length <= 256 ? text : null; // WhatsApp's button id limit
   };
 
-  // No separators ("150 fried rice ama momo"): use known names to split it.
+  // No separators ("3 jollof to kwame for 150 momo"): use known names to split it.
+  let phraseAmount: number | undefined; // a total typed among the words
   if (lead.product && fields.length === 0 && /\s/.test(lead.product)) {
     const readings = splitSalePhrase(lead.product, await knownSaleWords(business.id));
     if (readings.length > 1) {
       const ids = readings.map((r) => resendAs(r));
       const describe = (r: SaleReading) =>
-        [`product "${r.product}"`, r.customer && `customer "${r.customer}"`, r.payment && `payment ${r.payment}`]
+        [
+          `product "${r.product}"`,
+          r.customer && `customer "${r.customer}"`,
+          (r.amount ?? lead.amount) !== undefined && `amount ${formatGHS((r.amount ?? lead.amount)!)}`,
+          r.payment && `payment ${r.payment}`,
+        ]
           .filter(Boolean)
           .join(', ');
       const text = [
@@ -71,7 +90,7 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
       if (ids.some((id) => id === null)) return `${text}\n\nPlease send it again with commas.`;
       return { text, options: readings.map((_, i) => ({ id: ids[i]!, title: `Option ${i + 1}` })) };
     }
-    ({ product: productName, customer: customerName, payment: paymentMethod } = readings[0]);
+    ({ product: productName, customer: customerName, payment: paymentMethod, amount: phraseAmount } = readings[0]);
   }
 
   const onCredit = isCreditPayment(paymentMethod);
@@ -90,7 +109,7 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
     customer = customerResult.customer;
   }
 
-  let amount = lead.amount ?? null;
+  let amount = lead.amount ?? phraseAmount ?? null;
   if (amount === null) {
     if (product.price === null) {
       const text = `No price saved for ${product.name} yet, so I can't work out ${lead.quantity} × ${product.name}.\nSave one with: PRICE ${product.name} 50`;
@@ -137,7 +156,7 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
 
   // Price-derived amount with a big quantity: maybe they meant a total.
   const extra: ReplyOption[] = [];
-  const bigQuantity = lead.amount === undefined && lead.quantity >= BIG_QUANTITY;
+  const bigQuantity = lead.amount === undefined && phraseAmount === undefined && lead.quantity >= BIG_QUANTITY;
   if (bigQuantity) {
     const corrected = [String(lead.quantity), productName, customerName ?? '', paymentMethod ?? '']
       .join(' | ')

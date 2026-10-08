@@ -36,6 +36,10 @@ Bot replies:  Sale #231 recorded
 | List prices | `PRICE` | `PRICE` |
 | Credit repayment | `PAID <customer> <amount>` | `PAID Kwame 50` |
 | Who owes you | `OWED` or `OWED <customer>` | `OWED Kwame` |
+| Bought on credit (you owe a supplier) | `OWE <supplier> <amount> \| <what for>` | `OWE Mama Ngozi 500 \| shea butter` |
+| Paid a supplier | `PAID TO <supplier> <amount>` | `PAID TO Mama Ngozi 200` |
+| Who you owe | `OWING` or `OWING <supplier>` | `OWING` |
+| End-of-day cash check | `CLOSE <counted> [\| start <amount>]` | `CLOSE 820`, `CLOSE 820 \| start 300` |
 | Expense | `EXPENSE <amount> \| <description>` | `EXPENSE 80 \| Gas refill` |
 | Stock in / out | `STOCK ADD <qty> \| <product>` / `STOCK REMOVE ...` | `STOCK ADD 20 \| Fried Rice` |
 | Delivery | `DELIVERY \| <customer> \| <location> \| <phone> \| <amount>` | `DELIVERY \| Kwame \| East Legon \| 055XXXXXXX \| GHS 40` |
@@ -60,11 +64,14 @@ field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
   `U` = UNDO, `FIX` = EDIT, `HI`/`MENU` = HELP.
 - **Either order:** `PRICE Fried Rice 50` = `PRICE 50 Fried Rice`;
   `PAID Kwame 50`, `e 80 gas refill`, `stock add 20 rice`, `sold jollof 30`.
-- **No separators at all** works for sales: `s 2 fried rice ama momo`. The bot
-  splits it using names it already knows — a known payment word at the end
-  (`momo`, `cash`, `credit`...), the longest known product name at the start,
-  or a known customer at the end. If the product *and* customer are both new,
-  it asks *"Which did you mean?"* with a button per reading.
+- **No separators at all** works for sales, the way people talk:
+  `s 2 fried rice ama momo`, `sold 3 jollof to Kwame for 150 momo`. Joining
+  words (`to`, `for`, `by`...) are skipped and an amount can sit anywhere. The
+  bot splits the rest using names it already knows — a known payment word at
+  the end (`momo`, `cash`, `credit`...), the longest known product name at the
+  start, or a known customer at the end. If the product *and* customer are both
+  new, it asks *"Which did you mean?"* with a button per reading; after that,
+  the same message reads straight away.
 - **Amounts must look like money** (`150`, `GHS 1,450`, `12.50 cedis`);
   `-50`, `0` or `3 for 40` are rejected instead of guessed at.
 - **Typos:** `fried rce` asks *"Did you mean Fried Rice?"* with [Yes] /
@@ -72,7 +79,7 @@ field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
   names, so one person's debt can't split across two spellings. A name in
   "quotes" is taken exactly as written.
 
-### Prices, stock and credit
+### Prices, stock, credit and suppliers
 
 - Save a price once (`PRICE Fried Rice 50`), then `SALE 3 Fried Rice` records
   GHS 150 and takes 3 off stock. A plain total (`SALE 150 | Fried Rice`)
@@ -84,14 +91,29 @@ field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
 - A sale paid with `CREDIT` (or `owe`, `owing`, `later`, `pay later`, `debt`)
   is money owed to you. `PAID` records repayments; `OWED` shows who owes what
   (credit sales minus repayments).
+- **Payables**, the other direction: `OWE Mama Ngozi 500 | shea butter`
+  records goods bought on credit (counted as an expense, marked as a bill),
+  `PAID TO Mama Ngozi 200` records paying her, and `OWING` lists every
+  supplier you owe. Supplier names get the same "did you mean" typo check.
+
+### End-of-day cash check
+
+`CLOSE 820` compares what you counted (cash + MoMo) with what the records say
+you should have: what you started with + money in today (sales paid now and
+credit repaid) − money out today (expenses paid now and payments to
+suppliers). It replies *✅ Balanced* or *⚠️ Short by GHS 50*, and the day's
+report shows the result. If you began the day with money in the till, add it:
+`CLOSE 820 | start 300`. `CLOSE` on its own shows what you should have before
+you count. Sending it again the same day replaces the earlier count.
 
 ### Fixing mistakes
 
 - **Every reply shows the record's ID** (`Sale #231 recorded`) and comes with
   **[Undo] [Today's report]** buttons (deliveries: **[Mark delivered] [Undo]**).
   The Undo button removes that exact record, even from an old message.
-- `UNDO` removes your most recent sale, expense, stock change, delivery or
-  repayment and puts stock back; send it again for the one before.
+- `UNDO` removes your most recent sale, expense, bill, stock change, delivery
+  or payment (either direction) and puts stock back; send it again for the one
+  before.
 - `EDIT 40 | gas` replaces your last record, `EDIT SALE 30 | jollof` your last
   sale, `EDIT SALE #231 ...` that exact one (the `#` matters: without it a
   number is part of the new details). If the new details don't make sense,
@@ -107,8 +129,10 @@ field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
 - **Any dates** (day/month): `1/9 - 30/9`, `1/9/2026 - 30/9/2026`, `sep 2026`,
   `jan - mar 2026`, `nov - feb 2026` (across the new year), `2025`,
   `1 sep - today`.
-- A report shows sales (and how much was on credit), expenses, sales minus
-  expenses, money actually received, top products, and what's owed right now.
+- A report shows sales (and how much was on credit), expenses (and how much
+  was bought on credit), sales minus expenses, money actually received and
+  paid out, the day's cash check, top products, and — right now — what
+  customers owe you and what you owe suppliers.
 - `STATEMENT` sends the same totals plus a **PDF listing every sale, expense
   and credit repayment** in the range — printable, for loans, tax or a
   bookkeeper. Every report has a **[Get PDF statement]** button.
@@ -233,7 +257,7 @@ src/
     pool.ts                 — Postgres pool + one transaction per command
     businesses.ts           — business lookup/registration
     customers.ts, products.ts — lookups and create-if-new helpers
-    credit.ts               — what each customer owes (credit sales minus repayments)
+    credit.ts               — what customers owe you and what you owe suppliers
   whatsapp/
     client.ts               — sends replies, buttons, documents and templates
     webhook.ts              — receives messages, verifies signatures, dedupes retries
@@ -245,7 +269,8 @@ src/
     names.ts                — finds products/customers, "did you mean" on typos
     types.ts                — reply and handler types
     handlers/               — one file per command: sale, expense, stock, delivery,
-                              customer, price, credit (PAID/OWED), undo,
+                              customer, price, credit (PAID/OWED), payables
+                              (OWE/PAID TO/OWING), close (CLOSE), undo,
                               report (REPORT/STATEMENT), summary
   reports/
     summary.ts              — report totals and transaction lists for any date range

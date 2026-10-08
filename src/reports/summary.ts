@@ -1,5 +1,5 @@
 import { db } from '../db/pool';
-import { totalOwed } from '../db/credit';
+import { totalOwed, totalOwing } from '../db/credit';
 import { DayRange, TIMEZONE, addDays, isoDay, formatRange } from '../commands/dates';
 import { formatGHS } from '../commands/parser';
 
@@ -14,18 +14,24 @@ export interface Summary {
   creditSales: number; // part of `sales` not paid at the time
   expenses: number;
   expensesCount: number;
-  repayments: number; // credit paid back during the period
+  creditExpenses: number; // part of `expenses` bought on credit (bills), not paid yet
+  repayments: number; // customer credit paid back during the period
+  supplierPayments: number; // paid to suppliers during the period
   topProducts: { name: string; total: number; quantity: number }[];
   customers: number;
   deliveriesCompleted: number;
+  /** The CLOSE cash count, for single-day summaries where the owner closed that day. */
+  close: { counted: number; expected: number } | null;
   // As of now, not limited to the period:
   owedNow: number;
+  owingNow: number;
   pendingDeliveries: number;
 }
 
 export async function getSummary(businessId: number, range: DayRange): Promise<Summary> {
   const params = rangeParams(businessId, range);
-  const [sales, expenses, repayments, top, deliveries, pending, owedNow] = await Promise.all([
+  const singleDay = isoDay(range.from) === isoDay(range.to);
+  const [sales, expenses, repayments, payouts, top, deliveries, pending, owedNow, owingNow, close] = await Promise.all([
     db.query<{ total: string; count: string; credit: string; customers: string }>(
       `SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count,
               COALESCE(SUM(amount) FILTER (WHERE lower(payment_method) = 'credit'), 0) AS credit,
@@ -33,13 +39,18 @@ export async function getSummary(businessId: number, range: DayRange): Promise<S
        FROM sales WHERE business_id = $1 AND ${IN_RANGE('created_at')}`,
       params
     ),
-    db.query<{ total: string; count: string }>(
-      `SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+    db.query<{ total: string; count: string; credit: string }>(
+      `SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count,
+              COALESCE(SUM(amount) FILTER (WHERE on_credit), 0) AS credit
        FROM expenses WHERE business_id = $1 AND ${IN_RANGE('created_at')}`,
       params
     ),
     db.query<{ total: string }>(
       `SELECT COALESCE(SUM(amount), 0) AS total FROM credit_payments WHERE business_id = $1 AND ${IN_RANGE('created_at')}`,
+      params
+    ),
+    db.query<{ total: string }>(
+      `SELECT COALESCE(SUM(amount), 0) AS total FROM supplier_payments WHERE business_id = $1 AND ${IN_RANGE('created_at')}`,
       params
     ),
     // By product row, not typed text, so "fried rice" and "Fried Rice" are one product.
@@ -58,6 +69,13 @@ export async function getSummary(businessId: number, range: DayRange): Promise<S
       businessId,
     ]),
     totalOwed(businessId),
+    totalOwing(businessId),
+    singleDay
+      ? db.query<{ counted: string; expected: string }>(
+          'SELECT counted, expected FROM daily_closes WHERE business_id = $1 AND day = $2::date',
+          [businessId, isoDay(range.from)]
+        )
+      : null,
   ]);
 
   return {
@@ -67,20 +85,38 @@ export async function getSummary(businessId: number, range: DayRange): Promise<S
     customers: Number(sales.rows[0].customers),
     expenses: parseFloat(expenses.rows[0].total),
     expensesCount: Number(expenses.rows[0].count),
+    creditExpenses: parseFloat(expenses.rows[0].credit),
     repayments: parseFloat(repayments.rows[0].total),
+    supplierPayments: parseFloat(payouts.rows[0].total),
     topProducts: top.rows.map((r) => ({ name: r.name, total: parseFloat(r.total), quantity: parseFloat(r.quantity) })),
     deliveriesCompleted: Number(deliveries.rows[0].count),
+    close: close?.rows[0]
+      ? { counted: parseFloat(close.rows[0].counted), expected: parseFloat(close.rows[0].expected) }
+      : null,
     owedNow,
+    owingNow,
     pendingDeliveries: Number(pending.rows[0].count),
   };
 }
 
-/** Money that actually came in: sales paid at the time, plus credit paid back. */
+/** Money that actually came in: sales paid at the time, plus customer credit paid back. */
 export const moneyReceived = (s: Summary) => s.sales - s.creditSales + s.repayments;
+/** Money that actually went out: expenses paid at the time, plus payments to suppliers. */
+export const moneyPaidOut = (s: Summary) => s.expenses - s.creditExpenses + s.supplierPayments;
+
+/** "✅ Balanced" / "⚠️ Short by GHS 50.00" / "⚠️ Over by GHS 20.00" */
+export function closeVerdict(counted: number, expected: number): string {
+  const diff = Math.round((counted - expected) * 100) / 100;
+  if (diff === 0) return '✅ Balanced';
+  return diff < 0 ? `⚠️ Short by ${formatGHS(-diff)}` : `⚠️ Over by ${formatGHS(diff)}`;
+}
 
 /** The WhatsApp text for a summary. */
 export function summaryText(businessName: string, range: DayRange, s: Summary): string {
   const top = s.topProducts.map((p, i) => `${i + 1}. ${p.name} — ${formatGHS(p.total)} (${p.quantity})`);
+  const anyCredit = s.creditSales > 0 || s.repayments > 0 || s.creditExpenses > 0 || s.supplierPayments > 0;
+  const owed = s.owedNow > 0 ? `owed to you ${formatGHS(s.owedNow)}` : 'nobody owes you';
+  const owing = s.owingNow > 0 ? ` · you owe suppliers ${formatGHS(s.owingNow)}` : '';
   return [
     `${businessName.toUpperCase()} — ${range.label.toUpperCase()}`,
     // The dates under the title, unless the label already is the dates (custom ranges).
@@ -89,14 +125,20 @@ export function summaryText(businessName: string, range: DayRange, s: Summary): 
     `Sales: ${formatGHS(s.sales)} (${s.salesCount})`,
     s.creditSales > 0 ? `  of which on credit: ${formatGHS(s.creditSales)}` : null,
     `Expenses: ${formatGHS(s.expenses)} (${s.expensesCount})`,
+    s.creditExpenses > 0 ? `  of which bought on credit: ${formatGHS(s.creditExpenses)}` : null,
     `Sales minus expenses: ${formatGHS(s.sales - s.expenses)}`,
-    s.creditSales > 0 || s.repayments > 0 ? `Money received: ${formatGHS(moneyReceived(s))}` : null,
+    anyCredit ? `Money received: ${formatGHS(moneyReceived(s))}` : null,
     s.repayments > 0 ? `  incl. credit repaid: ${formatGHS(s.repayments)}` : null,
+    anyCredit ? `Money paid out: ${formatGHS(moneyPaidOut(s))}` : null,
+    s.supplierPayments > 0 ? `  incl. paid to suppliers: ${formatGHS(s.supplierPayments)}` : null,
+    s.close
+      ? `Cash count: ${formatGHS(s.close.counted)} counted vs ${formatGHS(s.close.expected)} expected — ${closeVerdict(s.close.counted, s.close.expected)}`
+      : null,
     top.length ? `\nTop products:\n${top.join('\n')}` : null,
     s.customers > 0 ? `Customers served: ${s.customers}` : null,
     s.deliveriesCompleted > 0 ? `Deliveries completed: ${s.deliveriesCompleted}` : null,
     '',
-    `Right now: ${s.owedNow > 0 ? `owed to you ${formatGHS(s.owedNow)}` : 'nobody owes you'} · ${s.pendingDeliveries} deliveries pending`,
+    `Right now: ${owed}${owing} · ${s.pendingDeliveries} deliveries pending`,
   ]
     .filter((line) => line !== null)
     .join('\n');
@@ -104,16 +146,16 @@ export function summaryText(businessName: string, range: DayRange, s: Summary): 
 
 export interface Transaction {
   at: Date;
-  type: 'Sale' | 'Sale (credit)' | 'Expense' | 'Repayment';
+  type: 'Sale' | 'Sale (credit)' | 'Expense' | 'Bill (credit)' | 'Repayment' | 'Paid supplier';
   ref: string;
   details: string;
-  amount: number; // expenses negative
+  amount: number; // money going out is negative
 }
 
-/** Every sale, expense and credit repayment in the range, oldest first. */
+/** Every sale, expense, bill and payment (either direction) in the range, oldest first. */
 export async function getTransactions(businessId: number, range: DayRange): Promise<Transaction[]> {
   const params = rangeParams(businessId, range);
-  const [sales, expenses, repayments] = await Promise.all([
+  const [sales, expenses, repayments, payouts] = await Promise.all([
     db.query<{ id: string; created_at: Date; product: string; quantity: string | null; customer: string | null; payment: string | null; amount: string }>(
       `SELECT s.id, s.created_at, COALESCE(p.name, s.product_name_raw) AS product, s.quantity,
               c.name AS customer, s.payment_method AS payment, s.amount
@@ -121,13 +163,21 @@ export async function getTransactions(businessId: number, range: DayRange): Prom
        WHERE s.business_id = $1 AND ${IN_RANGE('s.created_at')}`,
       params
     ),
-    db.query<{ id: string; created_at: Date; description: string; amount: string }>(
-      `SELECT id, created_at, description, amount FROM expenses WHERE business_id = $1 AND ${IN_RANGE('created_at')}`,
+    db.query<{ id: string; created_at: Date; description: string; amount: string; on_credit: boolean; supplier: string | null }>(
+      `SELECT e.id, e.created_at, e.description, e.amount, e.on_credit, su.name AS supplier
+       FROM expenses e LEFT JOIN suppliers su ON su.id = e.supplier_id
+       WHERE e.business_id = $1 AND ${IN_RANGE('e.created_at')}`,
       params
     ),
     db.query<{ id: string; created_at: Date; customer: string; amount: string }>(
       `SELECT p.id, p.created_at, c.name AS customer, p.amount
        FROM credit_payments p JOIN customers c ON c.id = p.customer_id
+       WHERE p.business_id = $1 AND ${IN_RANGE('p.created_at')}`,
+      params
+    ),
+    db.query<{ id: string; created_at: Date; supplier: string; amount: string }>(
+      `SELECT p.id, p.created_at, s.name AS supplier, p.amount
+       FROM supplier_payments p JOIN suppliers s ON s.id = p.supplier_id
        WHERE p.business_id = $1 AND ${IN_RANGE('p.created_at')}`,
       params
     ),
@@ -147,9 +197,9 @@ export async function getTransactions(businessId: number, range: DayRange): Prom
     }),
     ...expenses.rows.map((r) => ({
       at: r.created_at,
-      type: 'Expense' as const,
+      type: r.on_credit ? ('Bill (credit)' as const) : ('Expense' as const),
       ref: `#${r.id}`,
-      details: r.description,
+      details: r.on_credit && r.supplier ? `${r.description} · ${r.supplier}` : r.description,
       amount: -parseFloat(r.amount),
     })),
     ...repayments.rows.map((r) => ({
@@ -158,6 +208,13 @@ export async function getTransactions(businessId: number, range: DayRange): Prom
       ref: `#${r.id}`,
       details: `from ${r.customer}`,
       amount: parseFloat(r.amount),
+    })),
+    ...payouts.rows.map((r) => ({
+      at: r.created_at,
+      type: 'Paid supplier' as const,
+      ref: `#${r.id}`,
+      details: `to ${r.supplier}`,
+      amount: -parseFloat(r.amount),
     })),
   ];
   return all.sort((a, b) => a.at.getTime() - b.at.getTime());

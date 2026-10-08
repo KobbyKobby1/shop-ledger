@@ -2,7 +2,8 @@ import { Product, findProductByName, findOrCreateProduct, similarProductName } f
 import { Customer, findCustomerByName, findOrCreateCustomer, similarCustomerName } from '../db/customers';
 import { CREDIT_WORDS } from '../db/credit';
 import { db } from '../db/pool';
-import { unquote } from './parser';
+import { closestMatch, unquote } from './parser';
+import { Reply, didYouMean } from './types';
 
 // Payment words recognised even before a shop has used them.
 const COMMON_PAYMENTS = ['cash', 'momo', 'mobile money', 'card', 'bank', 'transfer', 'bank transfer', 'pos'];
@@ -25,7 +26,6 @@ export async function knownSaleWords(
     payments: [...COMMON_PAYMENTS, ...CREDIT_WORDS, ...payments.rows.map((r) => r.name)],
   };
 }
-import { Reply, didYouMean } from './types';
 
 /**
  * Finds the product the owner meant, creating it if it's genuinely new. If the
@@ -67,4 +67,39 @@ export async function resolveCustomer(
     if (match) return { reply: didYouMean(rawMessage, typed, match, 'customer', createIfNew) };
   }
   return { customer: createIfNew ? await findOrCreateCustomer(businessId, name) : null };
+}
+
+export interface Supplier {
+  id: number;
+  name: string;
+}
+
+/**
+ * Same for suppliers (payables), so "Mama Ngozi" and "mama ngozy" stay one
+ * supplier. With `createIfNew` false (PAID TO, OWING), an unknown name with no
+ * close match returns { supplier: null }.
+ */
+export async function resolveSupplier(
+  businessId: number,
+  typed: string,
+  rawMessage: string,
+  createIfNew: boolean
+): Promise<{ supplier: Supplier | null } | { reply: Reply }> {
+  const { name, exact } = unquote(typed);
+  const { rows } = await db.query<Supplier>('SELECT id, name FROM suppliers WHERE business_id = $1', [businessId]);
+  const existing = rows.find((s) => s.name.toLowerCase() === name.toLowerCase());
+  if (existing) return { supplier: existing };
+  if (!exact) {
+    const match = closestMatch(name, rows.map((s) => s.name));
+    if (match) return { reply: didYouMean(rawMessage, typed, match, 'supplier', createIfNew) };
+  }
+  if (!createIfNew) return { supplier: null };
+  // ON CONFLICT: two messages creating the same new supplier at once both get the one row.
+  const created = await db.query<Supplier>(
+    `INSERT INTO suppliers (business_id, name) VALUES ($1, $2)
+     ON CONFLICT (business_id, name) DO UPDATE SET name = EXCLUDED.name
+     RETURNING id, name`,
+    [businessId, name]
+  );
+  return { supplier: created.rows[0] };
 }
