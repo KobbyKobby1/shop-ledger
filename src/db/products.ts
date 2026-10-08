@@ -6,7 +6,7 @@ export interface Product {
   business_id: number;
   name: string;
   unit: string | null;
-  price: string | null; // numeric comes back as string from pg
+  price: string | null; // legacy single price, moved into product_prices; use getPrices()
   stock_quantity: string;
   created_at: Date;
   updated_at: Date;
@@ -40,6 +40,45 @@ export async function findOrCreateProduct(businessId: number, name: string): Pro
 export async function similarProductName(businessId: number, name: string): Promise<string | null> {
   const { rows } = await db.query<{ name: string }>('SELECT name FROM products WHERE business_id = $1', [businessId]);
   return closestMatch(name, rows.map((r) => r.name));
+}
+
+export interface ProductPrice {
+  price: number;
+  label: string | null; // size name, e.g. "large"
+}
+
+/** A product's prices, cheapest first. */
+export async function getPrices(productId: number): Promise<ProductPrice[]> {
+  const { rows } = await db.query<{ price: string; label: string | null }>(
+    'SELECT price, label FROM product_prices WHERE product_id = $1 ORDER BY price',
+    [productId]
+  );
+  return rows.map((r) => ({ price: parseFloat(r.price), label: r.label }));
+}
+
+/** Replaces a product's whole price list (PRICE jollof 30 40 50). */
+export async function setPrices(productId: number, prices: { price: number; label?: string }[]): Promise<void> {
+  await db.query('DELETE FROM product_prices WHERE product_id = $1', [productId]);
+  for (const p of prices) await addPrice(productId, p.price, p.label);
+}
+
+/** Adds one price to a product's list; keeps an existing size name unless a new one is given. */
+export async function addPrice(productId: number, price: number, label?: string): Promise<void> {
+  await db.query(
+    `INSERT INTO product_prices (product_id, price, label) VALUES ($1, $2, $3)
+     ON CONFLICT (product_id, price) DO UPDATE SET label = COALESCE(EXCLUDED.label, product_prices.label)`,
+    [productId, price, label ?? null]
+  );
+}
+
+/** Every named size in the shop ("jollof" + "large"), for reading "sold 2 large jollof". */
+export async function sizedProducts(businessId: number): Promise<{ product: string; label: string }[]> {
+  const { rows } = await db.query<{ product: string; label: string }>(
+    `SELECT p.name AS product, pp.label FROM product_prices pp JOIN products p ON p.id = pp.product_id
+     WHERE p.business_id = $1 AND pp.label IS NOT NULL`,
+    [businessId]
+  );
+  return rows;
 }
 
 /** Adjusts stock_quantity by delta (positive or negative) and returns the new row. */

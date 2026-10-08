@@ -1,4 +1,4 @@
-import { splitCommand, splitPipeArgs, splitAmountFirst, parseAmount, parseSaleLead, closestMatch, unquote, splitSalePhrase } from '../src/commands/parser';
+import { splitCommand, splitPipeArgs, splitAmountFirst, parseAmount, parseSaleLead, closestMatch, unquote, splitSalePhrase, parsePriceList, splitSizeLabel, matchPrice } from '../src/commands/parser';
 import { didYouMean } from '../src/commands/types';
 
 function assertEqual(actual: unknown, expected: unknown, label: string) {
@@ -159,3 +159,48 @@ assertEqual(
   [{ product: 'rice with chicken', customer: 'ama' }],
   'splitSalePhrase: "with" stays part of the product name'
 );
+
+// Several prices per product (jollof 30 / 40 / 50), optionally with size names.
+const knownFood = ['jollof', 'Fried Rice'];
+assertEqual(parsePriceList('jollof 30', knownFood), { product: 'jollof', prices: [{ price: 30 }] }, 'parsePriceList: one price');
+assertEqual(
+  parsePriceList('jollof 30, 40, 50', knownFood),
+  { product: 'jollof', prices: [{ price: 30 }, { price: 40 }, { price: 50 }] },
+  'parsePriceList: several prices'
+);
+assertEqual(
+  parsePriceList('jollof small 30, medium 40, large 50', knownFood),
+  { product: 'jollof', prices: [{ price: 30, label: 'small' }, { price: 40, label: 'medium' }, { price: 50, label: 'large' }] },
+  'parsePriceList: size then price'
+);
+assertEqual(
+  parsePriceList('jollof 30 small, 40 medium, 50 large', knownFood),
+  { product: 'jollof', prices: [{ price: 30, label: 'small' }, { price: 40, label: 'medium' }, { price: 50, label: 'large' }] },
+  'parsePriceList: price then size'
+);
+assertEqual(parsePriceList('50 jollof', knownFood), { product: 'jollof', prices: [{ price: 50 }] }, 'parsePriceList: amount first');
+assertEqual(parsePriceList('banku with tilapia 60'), { product: 'banku with tilapia', prices: [{ price: 60 }] }, 'parsePriceList: long name');
+assertEqual(parsePriceList('kenkey'), null, 'parsePriceList: no price -> null');
+
+const sizes = [{ product: 'jollof', label: 'large' }, { product: 'jollof', label: 'small' }];
+assertEqual(splitSizeLabel('large jollof', sizes), { name: 'jollof', label: 'large' }, 'splitSizeLabel: size first');
+assertEqual(splitSizeLabel('Jollof Small', sizes), { name: 'jollof', label: 'small' }, 'splitSizeLabel: size last, any case');
+assertEqual(splitSizeLabel('medium jollof', sizes), { name: 'medium jollof' }, 'splitSizeLabel: unknown size left alone');
+
+// 120 for 4 = 30 each, which is one of the prices; 27.50 isn't.
+assertEqual(matchPrice(120 / 4, [{ price: 30 }, { price: 40 }]), { price: 30 }, 'matchPrice: 4 for 120 = the 30 price');
+assertEqual(matchPrice(110 / 4, [{ price: 30 }, { price: 40 }]), null, 'matchPrice: discount not on the list');
+
+// "to" (or "for" + a name) marks the customer, so even brand-new names split without asking.
+const noNames = { products: [], customers: [], payments: ['momo', 'cash', 'pay later'] };
+assertEqual(
+  splitSalePhrase('jollof to Kwame for 120 cedis momo', noNames),
+  [{ product: 'jollof', customer: 'Kwame', payment: 'momo', amount: 120 }],
+  'splitSalePhrase: "to" marks the customer (new names)'
+);
+assertEqual(
+  splitSalePhrase('body butter set to Kofi Mensah pay later', noNames),
+  [{ product: 'body butter set', customer: 'Kofi Mensah', payment: 'pay later' }],
+  'splitSalePhrase: multi-word product and customer around "to"'
+);
+assertEqual(splitSalePhrase('jollof for GHS 120 momo', noNames), [{ product: 'jollof', payment: 'momo', amount: 120 }], 'splitSalePhrase: "for" + amount is not a customer');

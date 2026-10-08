@@ -92,6 +92,25 @@ CREATE TABLE IF NOT EXISTS credit_payments (
 );
 CREATE INDEX IF NOT EXISTS idx_credit_payments_business_created ON credit_payments (business_id, created_at);
 
+-- A product can sell at several prices, e.g. jollof 30 / 40 / 50 for small,
+-- medium and large. `label` is the optional size name.
+CREATE TABLE IF NOT EXISTS product_prices (
+  id          BIGSERIAL PRIMARY KEY,
+  product_id  BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  price       NUMERIC(12,2) NOT NULL,
+  label       TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (product_id, price)
+);
+-- Move the old single products.price into the list (then clear it, so rerunning
+-- this never brings back a price the owner has since removed).
+INSERT INTO product_prices (product_id, price)
+  SELECT id, price FROM products WHERE price IS NOT NULL
+  ON CONFLICT DO NOTHING;
+UPDATE products SET price = NULL WHERE price IS NOT NULL;
+-- The size a sale was made at ("large"), when the product has named sizes.
+ALTER TABLE sales ADD COLUMN IF NOT EXISTS price_label TEXT;
+
 -- Payables: suppliers the business buys from on credit. A purchase on credit
 -- is an expense with on_credit = true and a supplier; what the business owes
 -- a supplier = those expenses minus supplier_payments (see db/credit.ts).

@@ -1,7 +1,16 @@
 import { db } from '../../db/pool';
-import { adjustStock } from '../../db/products';
+import { adjustStock, addPrice, getPrices, sizedProducts, ProductPrice } from '../../db/products';
 import { isCreditPayment, getBalance } from '../../db/credit';
-import { splitPipeArgs, parseSaleLead, formatGHS, splitSalePhrase, SaleReading } from '../parser';
+import {
+  splitPipeArgs,
+  parseSaleLead,
+  formatGHS,
+  formatPrices,
+  splitSalePhrase,
+  splitSizeLabel,
+  matchPrice,
+  SaleReading,
+} from '../parser';
 import { resolveProduct, resolveCustomer, knownSaleWords } from '../names';
 import { CommandHandler, ReplyOption, afterRecord } from '../types';
 
@@ -11,7 +20,7 @@ SALE <qty> <product> | <customer> | <payment>  (uses your saved PRICE)
 SALE <qty>x<price> | <product> | <customer> | <payment>
 e.g. SALE 150 | Fried Rice | Ama | MoMo
 e.g. SALE 3 Fried Rice | Ama | MoMo
-e.g. SALE Fried Rice 150
+e.g. sold 3 jollof to Kwame for 150 momo
 On credit: SALE 150 | Fried Rice | Kwame | CREDIT`;
 
 // Warn when tracked stock drops to this or below.
@@ -22,12 +31,22 @@ const LOW_STOCK = 5;
 // offer a one-tap fix in case they meant GHS 150.
 const BIG_QUANTITY = 20;
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
 /**
  * SALE <amount> | <product> | <customer> | <payment>
  * SALE <qty> <product> | <customer> | <payment>      -> amount = qty x saved price
  * SALE <qty>x<unit price> | <product> | <customer> | <payment>
  * SALE <product> <amount> | <customer> | <payment>
+ * sold 3 jollof to Kwame for 150 momo                -> no separators needed
  * Only the amount (or quantity) and product are required.
+ *
+ * Prices: a product can have several (jollof 30 / 40 / 50, maybe named sizes).
+ * With an amount, the price per item is matched to that list; the first sale of
+ * a product with no prices saves its price; a price not on the list is recorded
+ * as charged, with a [Save as new price] button (discounts shouldn't pile up as
+ * prices). Without an amount, the price comes from the size typed ("large
+ * jollof"), the product's only price, or a question with a button per price.
  */
 export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx) => {
   const [leadRaw, ...fields] = splitPipeArgs(rest);
@@ -45,26 +64,25 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
   let [customerName, paymentMethod] = fields;
   if (!productName) return USAGE;
 
-  // This sale's message rewritten with separators, for one-tap buttons. Keeps
-  // whatever came before the details, e.g. "EDIT SALE #12 ". `asTotal` turns the
-  // leading number into the total amount ("150 rice" -> "150 | rice").
-  const resendAs = (r: SaleReading, asTotal = false): string | null => {
+  // This sale's message with its details replaced, for one-tap buttons. Keeps
+  // whatever came before the details, e.g. "EDIT SALE #12 ".
+  const resend = (head: string[], r: { customer?: string; payment?: string }): string | null => {
     const at = rawMessage.lastIndexOf(rest);
     if (at === -1) return null;
-    let head: string[];
-    if (asTotal || lead.amount !== undefined) {
-      head = [String(asTotal ? lead.quantity : lead.amount), r.product];
-    } else if (r.amount !== undefined) {
-      // Quantity and a total ("3 jollof ... 150"): send as 3x50 so both survive,
-      // unless the unit price isn't a whole number of pesewas.
-      const unit = r.amount / lead.quantity;
-      head = Number.isInteger(Math.round(unit * 1e6) / 1e4) ? [`${lead.quantity}x${unit}`, r.product] : [String(r.amount), r.product];
-    } else {
-      head = [`${lead.quantity} ${r.product}`];
-    }
     const details = [...head, r.customer ?? '', r.payment ?? ''].join(' | ').replace(/(\s\|\s)+$/, '');
     const text = rawMessage.slice(0, at) + details + rawMessage.slice(at + rest.length);
     return text.length <= 256 ? text : null; // WhatsApp's button id limit
+  };
+  // Quantity + price each as "3x50 | product", so both survive the resend.
+  const withUnit = (unit: number, product: string) =>
+    Number.isInteger(Math.round(unit * 1e6) / 1e4) ? [`${lead.quantity}x${unit}`, product] : [String(round2(unit * lead.quantity)), product];
+  // `asTotal` turns the leading number into the total ("150 rice" -> "150 | rice").
+  const resendAs = (r: SaleReading, asTotal = false): string | null => {
+    let head: string[];
+    if (asTotal || lead.amount !== undefined) head = [String(asTotal ? lead.quantity : lead.amount), r.product];
+    else if (r.amount !== undefined) head = withUnit(r.amount / lead.quantity, r.product);
+    else head = [`${lead.quantity} ${r.product}`];
+    return resend(head, r);
   };
 
   // No separators ("3 jollof to kwame for 150 momo"): use known names to split it.
@@ -98,7 +116,9 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
     return `Credit sales need a customer name so you know who owes you:\nSALE 150 | ${productName} | Kwame | CREDIT`;
   }
 
-  const productResult = await resolveProduct(business.id, productName, rawMessage);
+  // "large jollof" -> product jollof, size large (only for sizes the shop has named).
+  const sized = splitSizeLabel(productName, await sizedProducts(business.id));
+  const productResult = await resolveProduct(business.id, sized.name, rawMessage);
   if ('reply' in productResult) return productResult.reply;
   const { product } = productResult;
 
@@ -109,16 +129,52 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
     customer = customerResult.customer;
   }
 
+  const prices = await getPrices(product.id);
+  const sizePrice = sized.label ? prices.find((p) => p.label?.toLowerCase() === sized.label!.toLowerCase()) : undefined;
   let amount = lead.amount ?? phraseAmount ?? null;
+  let used: ProductPrice | null = null; // the listed price this sale was made at
+  let learnPrice: number | null = null; // first sale of a product with no prices: save its price
+  let priceNote: string | null = null;
+  const extra: ReplyOption[] = [];
+
   if (amount === null) {
-    if (product.price === null) {
-      const text = `No price saved for ${product.name} yet, so I can't work out ${lead.quantity} × ${product.name}.\nSave one with: PRICE ${product.name} 50`;
-      const asTotal = resendAs({ product: productName, customer: customerName, payment: paymentMethod }, true);
+    // Quantity only: take the price from the size typed, the only price, or ask.
+    used = sizePrice ?? (prices.length === 1 ? prices[0] : null);
+    if (!used && prices.length > 1) {
+      const options = prices.slice(0, 10).map((p) => ({
+        id: resend(withUnit(p.price, product.name), { customer: customerName, payment: paymentMethod }),
+        title: `${p.label ? `${p.label} ` : ''}${formatGHS(p.price)}`.slice(0, 24),
+        description: `${lead.quantity} × ${formatGHS(p.price)} = ${formatGHS(lead.quantity * p.price)}`,
+      }));
+      const text = `Which ${product.name}? (${formatPrices(prices)})`;
+      if (options.some((o) => o.id === null)) return `${text}\nSend it again with the price, e.g. sold ${lead.quantity} ${product.name} for ${lead.quantity * prices[0].price}`;
+      return { text, options: options as ReplyOption[] };
+    }
+    if (!used) {
+      const text = [
+        `No price saved for ${product.name} yet. How much was it in total?`,
+        `e.g. sold ${lead.quantity} ${product.name}${customerName ? ` to ${customerName}` : ''} for 100${paymentMethod ? ` ${paymentMethod}` : ''}`,
+        `(I'll remember the price for next time.)`,
+      ].join('\n');
+      // A bigger number may have been the total, not a quantity ("s 40 kelewele").
+      // ponytail: 10 is a guess at where a number stops looking like a quantity.
+      const asTotal = lead.quantity >= 10 ? resendAs({ product: productName, customer: customerName, payment: paymentMethod }, true) : null;
       return asTotal
         ? { text: `${text}\nOr was GHS ${lead.quantity} the total? Tap below.`, options: [{ id: asTotal, title: `It was GHS ${lead.quantity}` }] }
-        : `${text}\nor send the total: SALE ${product.name} ${lead.quantity}`;
+        : text;
     }
-    amount = Math.round(lead.quantity * parseFloat(product.price) * 100) / 100;
+    amount = round2(lead.quantity * used.price);
+  } else {
+    // An amount was given: work out the price per item and match it to the list.
+    const unit = round2(amount / lead.quantity);
+    used = sizePrice && Math.abs(sizePrice.price - unit) < 0.005 ? sizePrice : matchPrice(unit, prices);
+    if (prices.length === 0) {
+      learnPrice = unit;
+      priceNote = `Saved ${product.name} at ${formatGHS(unit)} each. Next time just send: sold 2 ${product.name}`;
+    } else if (!used) {
+      priceNote = `${formatGHS(unit)} each isn't one of your ${product.name} prices (${formatPrices(prices)}), so it's recorded as charged.`;
+      extra.push({ id: `PRICE ADD ${product.name} ${unit}`, title: 'Save as new price' });
+    }
   }
 
   await ctx?.beforeSave?.();
@@ -126,12 +182,14 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
   // Stock that was never registered via STOCK ADD just goes negative; the
   // low-stock warning below only speaks up for products whose stock is tracked.
   const updated = await adjustStock(product.id, -lead.quantity);
+  if (learnPrice !== null) await addPrice(product.id, learnPrice);
 
+  const sizeLabel = used?.label ?? sized.label ?? null;
   const { rows: inserted } = await db.query<{ id: string }>(
-    `INSERT INTO sales (business_id, customer_id, product_id, product_name_raw, amount, quantity, payment_method, raw_message)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    `INSERT INTO sales (business_id, customer_id, product_id, product_name_raw, amount, quantity, payment_method, price_label, raw_message)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
      RETURNING id`,
-    [business.id, customer?.id ?? null, product.id, productName, amount, lead.quantity, onCredit ? 'Credit' : paymentMethod ?? null, rawMessage]
+    [business.id, customer?.id ?? null, product.id, productName, amount, lead.quantity, onCredit ? 'Credit' : paymentMethod ?? null, sizeLabel, rawMessage]
   );
   const saleId = inserted[0].id;
 
@@ -155,7 +213,6 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
   }
 
   // Price-derived amount with a big quantity: maybe they meant a total.
-  const extra: ReplyOption[] = [];
   const bigQuantity = lead.amount === undefined && phraseAmount === undefined && lead.quantity >= BIG_QUANTITY;
   if (bigQuantity) {
     const corrected = [String(lead.quantity), productName, customerName ?? '', paymentMethod ?? '']
@@ -164,15 +221,17 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
     extra.push({ id: `EDIT SALE #${saleId} ${corrected}`, title: `It was GHS ${lead.quantity}` });
   }
 
+  const unit = round2(amount / lead.quantity);
   const text = [
     `Sale #${saleId} recorded`,
     `Amount: ${formatGHS(amount)}`,
-    `Product: ${product.name}${lead.quantity !== 1 ? ` x${lead.quantity}` : ''}`,
+    `Product: ${product.name}${sizeLabel ? ` (${sizeLabel})` : ''}${lead.quantity !== 1 ? ` x${lead.quantity} @ ${formatGHS(unit)}` : ''}`,
     customer ? `Customer: ${customer.name}` : null,
     paymentMethod ? `Payment: ${onCredit ? 'Credit' : paymentMethod}` : null,
     owes !== null && customer ? `${customer.name} now owes: ${formatGHS(owes)}` : null,
     `Today's sales: ${formatGHS(parseFloat(totals[0].total))}`,
     stockWarning,
+    priceNote,
     bigQuantity ? `(That's ${lead.quantity} × ${product.name}. Meant GHS ${lead.quantity} in total? Tap below.)` : null,
   ]
     .filter(Boolean)

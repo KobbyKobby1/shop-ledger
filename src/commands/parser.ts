@@ -146,9 +146,33 @@ export function splitSalePhrase(
   const customers = new Set(known.customers.map(norm));
   const payments = new Set(known.payments.map(norm));
   const all = phrase.trim().split(/\s+/);
+  const join = (w: string[]) => w.join(' ');
+
+  // "to" (or "for" + a name rather than an amount) marks where the customer
+  // starts: "jollof to Kwame for 120 momo" -> product "jollof", customer "Kwame",
+  // even when both are new. Everything before the marker is the product.
+  const isMoney = (w?: string) => w !== undefined && (parseAmount(w) !== null || /^(ghs|gh₵|gh¢|ghc|₵|¢)$/i.test(w));
+  const marker = all.findIndex(
+    (w, i) => i > 0 && i + 1 < all.length && (/^to$/i.test(w) || (/^for$/i.test(w) && !isMoney(all[i + 1])))
+  );
+  const productWords = all.slice(0, Math.max(marker, 0)).filter((w) => !FILLER_WORDS.has(w.toLowerCase()));
+  if (marker > 0 && productWords.length) {
+    // The part after the marker is "customer [amount] [payment]". With no known
+    // names passed in, its first reading keeps every remaining word as one
+    // name, so "to Kofi Mensah" stays "Kofi Mensah".
+    const [after] = splitSalePhrase(all.slice(marker + 1).join(' '), { products: [], customers: [], payments: known.payments });
+    return [
+      {
+        product: join(productWords),
+        customer: after.product,
+        ...(after.payment ? { payment: after.payment } : {}),
+        ...(after.amount !== undefined ? { amount: after.amount } : {}),
+      },
+    ];
+  }
+
   const kept = all.filter((w) => !FILLER_WORDS.has(w.toLowerCase()));
   const words = kept.length ? kept : all;
-  const join = (w: string[]) => w.join(' ');
 
   // Take one or two words off the end if they're a payment method / an amount.
   // Always leaves at least one word for the product.
@@ -186,6 +210,108 @@ export function splitSalePhrase(
     if (customers.has(norm(join(words.slice(k))))) return [reading(words.slice(0, k), words.slice(k))];
   }
   return [reading(words, []), reading(words.slice(0, -1), words.slice(-1))];
+}
+
+export interface PricePoint {
+  price: number;
+  label?: string | null; // size name: "small", "large"...
+}
+
+/** The price point a sale's price-per-item matches (to the pesewa), or null. */
+export function matchPrice<T extends PricePoint>(unit: number, prices: T[]): T | null {
+  return prices.find((p) => Math.abs(p.price - unit) < 0.005) ?? null;
+}
+
+/** "small GHS 30 · medium GHS 40 · large GHS 50", or "GHS 30 · GHS 40" without size names. */
+export function formatPrices(prices: PricePoint[]): string {
+  return prices.map((p) => `${p.label ? `${p.label} ` : ''}${formatGHS(p.price)}`).join(' · ');
+}
+
+/**
+ * Separates a size name from a product name using the shop's named sizes:
+ * "large jollof" / "jollof large" -> { name: "jollof", label: "large" }.
+ * Anything else comes back unchanged.
+ */
+export function splitSizeLabel(typed: string, sized: { product: string; label: string }[]): { name: string; label?: string } {
+  const t = typed.trim().toLowerCase().replace(/\s+/g, ' ');
+  for (const { product, label } of sized) {
+    const p = product.toLowerCase();
+    const l = label.toLowerCase();
+    if (t === `${l} ${p}` || t === `${p} ${l}`) return { name: product, label };
+  }
+  return { name: typed };
+}
+
+/**
+ * Reads PRICE's text into a product and its prices, in any of these shapes:
+ *   "jollof 30"                         -> jollof: 30
+ *   "jollof 30 40 50", "jollof 30, 40"  -> jollof: 30, 40, 50
+ *   "jollof small 30, medium 40, large 50"  (size, then price)
+ *   "jollof 30 small, 40 medium"            (price, then size)
+ *   "50 jollof"                         -> jollof: 50 (amount first)
+ * `knownProducts` settles where the name ends when a size follows it
+ * ("jollof small 30" with jollof known = jollof, size small).
+ */
+export function parsePriceList(
+  text: string,
+  knownProducts: string[] = []
+): { product: string; prices: { price: number; label?: string }[] } | null {
+  const tokens = text
+    .replace(/[|,]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t && !/^(ghs|gh₵|gh¢|ghc|₵|¢|cedis?)$/i.test(t))
+    .map((t) => t.replace(/^(ghs|gh₵|gh¢|ghc|₵|¢)/i, ''));
+  const isAmount = tokens.map((t) => parseAmount(t) !== null);
+  const firstAmount = isAmount.indexOf(true);
+  if (firstAmount === -1) return null;
+
+  // Amount first, a single price: "50 jollof".
+  if (firstAmount === 0) {
+    const rest = tokens.slice(1);
+    if (!rest.length || rest.some((_, i) => isAmount[i + 1])) return null;
+    return { product: rest.join(' '), prices: [{ price: parseAmount(tokens[0])! }] };
+  }
+
+  // Words before the first amount, between amounts, and after the last one.
+  const groups: string[][] = [[]];
+  const amounts: number[] = [];
+  tokens.forEach((t, i) => {
+    if (isAmount[i]) {
+      amounts.push(parseAmount(t)!);
+      groups.push([]);
+    } else groups[groups.length - 1].push(t);
+  });
+  const before = groups[0];
+  const after = groups[groups.length - 1];
+  const between = groups.slice(1, -1);
+
+  // Where does the product name end? Prefer a known product at the start.
+  const lowered = before.map((w) => w.toLowerCase()).join(' ');
+  const known = knownProducts
+    .map((p) => p.toLowerCase())
+    .filter((p) => lowered === p || lowered.startsWith(`${p} `))
+    .sort((a, b) => b.length - a.length)[0];
+
+  let product: string[];
+  let labels: (string | undefined)[];
+  if (after.length) {
+    // Price then size: "jollof 30 small, 40 medium, 50 large".
+    product = before;
+    labels = [...between, after].map((g) => (g.length ? g.join(' ') : undefined));
+  } else {
+    const sizesUsed = between.some((g) => g.length > 0);
+    const nameLength = known ? known.split(' ').length : sizesUsed && before.length > 1 ? before.length - 1 : before.length;
+    product = before.slice(0, nameLength);
+    const firstLabel = before.slice(nameLength);
+    labels = [firstLabel, ...between].map((g) => (g.length ? g.join(' ') : undefined));
+  }
+  if (!product.length) return null;
+
+  const seen = new Set<number>();
+  const prices = amounts
+    .map((price, i) => ({ price, ...(labels[i] ? { label: labels[i] } : {}) }))
+    .filter((p) => !seen.has(p.price) && seen.add(p.price));
+  return { product: product.join(' '), prices };
 }
 
 /** Edit distance between two strings (insert/delete/replace one character = 1). */

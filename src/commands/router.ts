@@ -127,7 +127,7 @@ export const MENU: ReplyOption[] = [
 export const HELP_TEXT = `Shop Ledger commands:
 SALE <amount> | <product> | <customer> | <payment>
 SALE <qty> <product> | <customer> | <payment>
-PRICE <product> <amount> (PRICE alone lists them)
+PRICE <product> <price> [more prices] (PRICE alone lists them)
 On credit: SALE <amount> | <product> | <customer> | CREDIT
 PAID <customer> <amount>
 OWED (who owes you) or OWED <customer>

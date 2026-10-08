@@ -156,8 +156,8 @@ export interface Transaction {
 export async function getTransactions(businessId: number, range: DayRange): Promise<Transaction[]> {
   const params = rangeParams(businessId, range);
   const [sales, expenses, repayments, payouts] = await Promise.all([
-    db.query<{ id: string; created_at: Date; product: string; quantity: string | null; customer: string | null; payment: string | null; amount: string }>(
-      `SELECT s.id, s.created_at, COALESCE(p.name, s.product_name_raw) AS product, s.quantity,
+    db.query<{ id: string; created_at: Date; product: string; size: string | null; quantity: string | null; customer: string | null; payment: string | null; amount: string }>(
+      `SELECT s.id, s.created_at, COALESCE(p.name, s.product_name_raw) AS product, s.price_label AS size, s.quantity,
               c.name AS customer, s.payment_method AS payment, s.amount
        FROM sales s LEFT JOIN products p ON p.id = s.product_id LEFT JOIN customers c ON c.id = s.customer_id
        WHERE s.business_id = $1 AND ${IN_RANGE('s.created_at')}`,
@@ -191,7 +191,9 @@ export async function getTransactions(businessId: number, range: DayRange): Prom
         at: r.created_at,
         type: credit ? ('Sale (credit)' as const) : ('Sale' as const),
         ref: `#${r.id}`,
-        details: [`${r.product}${qty}`, r.customer, credit ? null : r.payment].filter(Boolean).join(' · '),
+        details: [`${r.product}${r.size ? ` (${r.size})` : ''}${qty}`, r.customer, credit ? null : r.payment]
+          .filter(Boolean)
+          .join(' · '),
         amount: parseFloat(r.amount),
       };
     }),

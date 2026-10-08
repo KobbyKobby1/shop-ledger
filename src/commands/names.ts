@@ -1,4 +1,4 @@
-import { Product, findProductByName, findOrCreateProduct, similarProductName } from '../db/products';
+import { Product, findProductByName, findOrCreateProduct, similarProductName, sizedProducts } from '../db/products';
 import { Customer, findCustomerByName, findOrCreateCustomer, similarCustomerName } from '../db/customers';
 import { CREDIT_WORDS } from '../db/credit';
 import { db } from '../db/pool';
@@ -12,16 +12,19 @@ const COMMON_PAYMENTS = ['cash', 'momo', 'mobile money', 'card', 'bank', 'transf
 export async function knownSaleWords(
   businessId: number
 ): Promise<{ products: string[]; customers: string[]; payments: string[] }> {
-  const [products, customers, payments] = await Promise.all([
+  const [products, customers, payments, sized] = await Promise.all([
     db.query<{ name: string }>('SELECT name FROM products WHERE business_id = $1', [businessId]),
     db.query<{ name: string }>('SELECT name FROM customers WHERE business_id = $1', [businessId]),
     db.query<{ name: string }>(
       'SELECT DISTINCT payment_method AS name FROM sales WHERE business_id = $1 AND payment_method IS NOT NULL',
       [businessId]
     ),
+    sizedProducts(businessId),
   ]);
   return {
-    products: products.rows.map((r) => r.name),
+    // Sized names count as products too, so "large jollof ama" splits as
+    // product "large jollof" + customer "ama" (the sale then reads the size).
+    products: [...products.rows.map((r) => r.name), ...sized.flatMap((s) => [`${s.label} ${s.product}`, `${s.product} ${s.label}`])],
     customers: customers.rows.map((r) => r.name),
     payments: [...COMMON_PAYMENTS, ...CREDIT_WORDS, ...payments.rows.map((r) => r.name)],
   };

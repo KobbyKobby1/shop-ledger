@@ -32,8 +32,9 @@ Bot replies:  Sale #231 recorded
 | Sale by quantity | `SALE <qty> <product> \| <customer> \| <payment>` | `SALE 3 Fried Rice \| Ama \| MoMo` |
 | Sale with unit price | `SALE <qty>x<price> \| <product> \| ...` | `SALE 3x50 \| Fried Rice` |
 | Sale on credit | `SALE <amount> \| <product> \| <customer> \| CREDIT` | `SALE 150 \| Fried Rice \| Kwame \| CREDIT` |
-| Set price | `PRICE <product> <amount>` | `PRICE Fried Rice 50` |
-| List prices | `PRICE` | `PRICE` |
+| Set price(s) | `PRICE <product> <price> [<price>...]` | `PRICE jollof 30 40 50`, `PRICE jollof small 30, medium 40, large 50` |
+| Add one price | `PRICE ADD <product> <price>` | `PRICE ADD jollof 35` |
+| List prices | `PRICE` or `PRICE <product>` | `PRICE jollof` |
 | Credit repayment | `PAID <customer> <amount>` | `PAID Kwame 50` |
 | Who owes you | `OWED` or `OWED <customer>` | `OWED Kwame` |
 | Bought on credit (you owe a supplier) | `OWE <supplier> <amount> \| <what for>` | `OWE Mama Ngozi 500 \| shea butter` |
@@ -81,9 +82,22 @@ field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
 
 ### Prices, stock, credit and suppliers
 
-- Save a price once (`PRICE Fried Rice 50`), then `SALE 3 Fried Rice` records
-  GHS 150 and takes 3 off stock. A plain total (`SALE 150 | Fried Rice`)
-  counts as quantity 1.
+- **Prices are learned as you sell.** The first sale of a product with an
+  amount (`sold 4 jollof to Kwame for 120`) saves its price per item (GHS 30),
+  and from then on `sold 2 jollof to Ama` works it out. Each sale also stocks
+  up the shop's product and customer lists.
+- **Several prices per product** (sizes): `PRICE jollof small 30, medium 40,
+  large 50` — or just `PRICE jollof 30 40 50`. With an amount, the price per
+  item is matched to the list (4 for 120 = the GHS 30 small). Without one,
+  `sold 2 large jollof` uses the size typed, a single price is used directly,
+  and with several the bot asks with a button per price.
+- **Discounts don't change your prices:** a sale at a price that isn't on the
+  list is recorded as charged, with a **[Save as new price]** button if it
+  really is a new price. `PRICE jollof 35` replaces the whole list when a
+  price changes.
+- A plain total (`SALE 150 | Fried Rice`) counts as quantity 1.
+- **"to" marks the customer**, so `sold 3 jollof to Kwame for 90 momo` is read
+  correctly even when the product and customer are both new.
 - With a saved price, `SALE 150 rice` means 150 plates; the reply offers an
   **[It was GHS 150]** button that fixes it in one tap.
 - For products tracked with `STOCK ADD`, a sale leaving 5 or fewer shows
