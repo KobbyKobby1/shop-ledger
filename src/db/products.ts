@@ -71,6 +71,38 @@ export async function addPrice(productId: number, price: number, label?: string)
   );
 }
 
+/** One price on a product's list, found by its amount or its size name. */
+export type PriceMatch = { price: number } | { label: string };
+
+async function findPriceId(productId: number, match: PriceMatch): Promise<string | null> {
+  const { rows } =
+    'price' in match
+      ? await db.query<{ id: string }>('SELECT id FROM product_prices WHERE product_id = $1 AND price = $2', [productId, match.price])
+      : await db.query<{ id: string }>('SELECT id FROM product_prices WHERE product_id = $1 AND lower(label) = lower($2)', [
+          productId,
+          match.label,
+        ]);
+  return rows[0]?.id ?? null;
+}
+
+/** Changes one price (keeping its size name). Returns false if there's no such price. */
+export async function changePrice(productId: number, match: PriceMatch, newPrice: number): Promise<boolean> {
+  const id = await findPriceId(productId, match);
+  if (!id) return false;
+  // If the new amount is already on the list as another entry, this one replaces it.
+  await db.query('DELETE FROM product_prices WHERE product_id = $1 AND price = $2 AND id <> $3', [productId, newPrice, id]);
+  await db.query('UPDATE product_prices SET price = $2 WHERE id = $1', [id, newPrice]);
+  return true;
+}
+
+/** Removes one price from a product's list. Returns false if there's no such price. */
+export async function removePrice(productId: number, match: PriceMatch): Promise<boolean> {
+  const id = await findPriceId(productId, match);
+  if (!id) return false;
+  await db.query('DELETE FROM product_prices WHERE id = $1', [id]);
+  return true;
+}
+
 /** Every named size in the shop ("jollof" + "large"), for reading "sold 2 large jollof". */
 export async function sizedProducts(businessId: number): Promise<{ product: string; label: string }[]> {
   const { rows } = await db.query<{ product: string; label: string }>(

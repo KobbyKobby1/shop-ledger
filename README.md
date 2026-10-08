@@ -34,6 +34,8 @@ Bot replies:  Sale #231 recorded
 | Sale on credit | `SALE <amount> \| <product> \| <customer> \| CREDIT` | `SALE 150 \| Fried Rice \| Kwame \| CREDIT` |
 | Set price(s) | `PRICE <product> <price> [<price>...]` | `PRICE jollof 30 40 50`, `PRICE jollof small 30, medium 40, large 50` |
 | Add one price | `PRICE ADD <product> <price>` | `PRICE ADD jollof 35` |
+| Change one size / one price | `PRICE <product> <size> <price>` / `PRICE <product> <old> to <new>` | `PRICE jollof large 55`, `PRICE jollof 50 to 55` |
+| Remove one price | `PRICE REMOVE <product> <price or size>` | `PRICE REMOVE jollof 27.50`, `PRICE REMOVE jollof large` |
 | List prices | `PRICE` or `PRICE <product>` | `PRICE jollof` |
 | Credit repayment | `PAID <customer> <amount>` | `PAID Kwame 50` |
 | Who owes you | `OWED` or `OWED <customer>` | `OWED Kwame` |
@@ -93,8 +95,13 @@ field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
   and with several the bot asks with a button per price.
 - **Discounts don't change your prices:** a sale at a price that isn't on the
   list is recorded as charged, with a **[Save as new price]** button if it
-  really is a new price. `PRICE jollof 35` replaces the whole list when a
-  price changes.
+  really is a new price.
+- **Editing prices:** `PRICE jollof large 55` changes just that size (a new
+  size name adds it), `PRICE jollof 50 to 55` changes one price,
+  `PRICE REMOVE jollof 27.50` removes one, and `PRICE jollof 30 40 50`
+  replaces the list. A single price with no size on a product that has several
+  asks first — **[Replace all]** or **[Add to the list]** — so a quick message
+  can't wipe out the sizes. Past sales keep the amount they were recorded at.
 - A plain total (`SALE 150 | Fried Rice`) counts as quantity 1.
 - **"to" marks the customer**, so `sold 3 jollof to Kwame for 90 momo` is read
   correctly even when the product and customer are both new.

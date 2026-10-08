@@ -1,71 +1,151 @@
 import { db } from '../../db/pool';
-import { addPrice, getPrices, setPrices } from '../../db/products';
-import { formatGHS, formatPrices, parsePriceList } from '../parser';
+import { addPrice, changePrice, getPrices, removePrice, setPrices, sizedProducts, PriceMatch } from '../../db/products';
+import { formatGHS, formatPrices, parseAmount, parsePriceList, splitSizeLabel } from '../parser';
 import { resolveProduct } from '../names';
-import { CommandHandler } from '../types';
+import { CommandHandler, Reply } from '../types';
 
 const USAGE = `Couldn't read that. Formats:
-PRICE jollof 30
-PRICE jollof 30 40 50 (several prices)
-PRICE jollof small 30, medium 40, large 50 (named sizes)`;
+PRICE jollof 30 40 50 (set the prices)
+PRICE jollof small 30, medium 40, large 50 (named sizes)
+PRICE jollof large 55 (change one size)
+PRICE jollof 50 to 55 (change one price)
+PRICE ADD jollof 35 (add a price)
+PRICE REMOVE jollof 27.50 (or PRICE REMOVE jollof large)`;
 
 /**
- * PRICE <product> <price> [<price>...]   -> sets the product's prices (replaces the old list)
+ * PRICE <product> <price> [<price>...]  -> sets the product's prices (replaces the list)
  *   e.g. PRICE jollof 30 40 50, PRICE jollof small 30, medium 40, large 50
- * PRICE ADD <product> <price> [size]     -> adds one price, keeping the others
- *   (what the [Save as new price] button sends)
- * PRICE <product>                        -> that product's prices
- * PRICE                                  -> every product's prices
+ * PRICE <product> <size> <price>        -> changes that size only (or adds a new size)
+ * PRICE <product> <old> to <new>        -> changes one price
+ * PRICE ADD <product> <price> [size]    -> adds a price, keeping the others
+ * PRICE REMOVE <product> <price|size>   -> removes one price
+ * PRICE SET <product> <price>           -> replaces the whole list, no questions
+ * PRICE <product>                       -> that product's prices
+ * PRICE                                 -> every product's prices
+ * Past sales keep the amount they were recorded at; prices only affect new sales.
  */
 export const handlePrice: CommandHandler = async (business, rest, rawMessage) => {
   const text = rest.trim();
+  if (!text) return listAll(business.id);
 
-  if (!text) {
-    const { rows } = await db.query<{ name: string; price: string; label: string | null }>(
-      `SELECT p.name, pp.price, pp.label FROM product_prices pp JOIN products p ON p.id = pp.product_id
-       WHERE p.business_id = $1 ORDER BY lower(p.name), pp.price`,
-      [business.id]
-    );
-    if (rows.length === 0) return 'No prices saved yet. e.g. PRICE jollof 30, or PRICE jollof small 30, medium 40, large 50';
-    const byProduct = new Map<string, { price: number; label: string | null }[]>();
-    for (const r of rows) {
-      if (!byProduct.has(r.name)) byProduct.set(r.name, []);
-      byProduct.get(r.name)!.push({ price: parseFloat(r.price), label: r.label });
+  const mode = text.match(/^(add|remove|delete|set)\s+/i)?.[1].toLowerCase() as 'add' | 'remove' | 'delete' | 'set' | undefined;
+  const body = mode ? text.slice(text.indexOf(' ') + 1).trim() : text;
+  const { rows } = await db.query<{ name: string }>('SELECT name FROM products WHERE business_id = $1', [business.id]);
+  const productNames = rows.map((r) => r.name);
+
+  // Resolves the product named in `name`, with the usual "did you mean" on typos.
+  const find = async (name: string) => {
+    const r = await resolveProduct(business.id, name, rawMessage);
+    return 'reply' in r ? { reply: r.reply } : { product: r.product };
+  };
+
+  // --- PRICE REMOVE jollof 27.50 / PRICE REMOVE jollof large ---
+  if (mode === 'remove' || mode === 'delete') {
+    const byPrice = parsePriceList(body, productNames);
+    let name: string;
+    let match: PriceMatch;
+    if (byPrice && byPrice.prices.length === 1) {
+      name = byPrice.product;
+      match = { price: byPrice.prices[0].price };
+    } else {
+      const sized = splitSizeLabel(body, await sizedProducts(business.id));
+      if (!sized.label) return `Which price should I remove? e.g. PRICE REMOVE jollof 27.50, or PRICE REMOVE jollof large`;
+      name = sized.name;
+      match = { label: sized.label };
     }
-    return ['Your prices:', ...[...byProduct].map(([name, prices]) => `${name}: ${formatPrices(prices)}`)].join('\n');
+    const found = await find(name);
+    if ('reply' in found) return found.reply!;
+    const removed = await removePrice(found.product!.id, match);
+    const what = 'price' in match ? formatGHS(match.price) : match.label;
+    return removed
+      ? withList(`Removed ${what} from ${found.product!.name}.`, found.product!.name, await getPrices(found.product!.id))
+      : `${found.product!.name} has no ${what} price. Its prices: ${formatPrices(await getPrices(found.product!.id)) || 'none'}`;
   }
 
-  const adding = /^add\s+/i.test(text);
-  const { rows: products } = await db.query<{ name: string }>('SELECT name FROM products WHERE business_id = $1', [business.id]);
-  const parsed = parsePriceList(adding ? text.replace(/^add\s+/i, '') : text, products.map((p) => p.name));
+  // --- PRICE jollof 50 to 55 ---
+  const change = !mode ? body.match(/^(.*\S)\s+(?:from\s+)?(\S+)\s+to\s+(\S+)$/i) : null;
+  if (change && parseAmount(change[2]) !== null && parseAmount(change[3]) !== null) {
+    const found = await find(change[1]);
+    if ('reply' in found) return found.reply!;
+    const [from, to] = [parseAmount(change[2])!, parseAmount(change[3])!];
+    const changed = await changePrice(found.product!.id, { price: from }, to);
+    const prices = await getPrices(found.product!.id);
+    return changed
+      ? withList(`Changed ${found.product!.name} from ${formatGHS(from)} to ${formatGHS(to)}.`, found.product!.name, prices)
+      : `${found.product!.name} has no ${formatGHS(from)} price. Its prices: ${formatPrices(prices) || 'none'}`;
+  }
 
+  // "PRICE jollof large to 55" means the same as "PRICE jollof large 55".
+  const parsed = parsePriceList(body.replace(/\s+to\s+(?=\S+$)/i, ' '), productNames);
   if (!parsed) {
+    if (mode) return USAGE;
     // Just a product name: show its prices.
-    const resolved = await resolveProduct(business.id, text, rawMessage);
-    if ('reply' in resolved) return resolved.reply;
-    const prices = await getPrices(resolved.product.id);
-    return prices.length
-      ? `${resolved.product.name}: ${formatPrices(prices)}`
-      : `No prices saved for ${resolved.product.name}. e.g. PRICE ${resolved.product.name} 30\n\n${USAGE}`;
+    const found = await find(text);
+    if ('reply' in found) return found.reply!;
+    const prices = await getPrices(found.product!.id);
+    return prices.length ? `${found.product!.name}: ${formatPrices(prices)}` : `No prices saved for ${found.product!.name}.\n\n${USAGE}`;
   }
 
-  const resolved = await resolveProduct(business.id, parsed.product, rawMessage);
-  if ('reply' in resolved) return resolved.reply;
-  const { product } = resolved;
+  const found = await find(parsed.product);
+  if ('reply' in found) return found.reply!;
+  const product = found.product!;
+  const current = await getPrices(product.id);
 
-  if (adding) {
+  if (mode === 'add') {
     for (const p of parsed.prices) await addPrice(product.id, p.price, p.label);
-  } else {
-    await setPrices(product.id, parsed.prices);
+    return withList('Price added.', product.name, await getPrices(product.id));
   }
-  const prices = await getPrices(product.id);
-  const example = prices.length > 1
-    ? prices.some((p) => p.label)
-      ? `Now you can send: sold 2 ${prices.find((p) => p.label)!.label} ${product.name}`
-      : `Now you can send: sold 2 ${product.name} (I'll ask which price), or sold 2 ${product.name} for ${prices[0].price * 2}`
-    : `Now you can send: sold 3 ${product.name} (= ${formatGHS(prices[0].price * 3)})`;
-  return [
-    `${adding ? 'Price added' : 'Prices saved'} for ${product.name}: ${formatPrices(prices)}`,
-    example,
-  ].join('\n');
+
+  if (!mode && parsed.prices.length === 1) {
+    const [only] = parsed.prices;
+    // --- PRICE jollof large 55: change just that size, or add it as a new size ---
+    if (only.label) {
+      const changed = await changePrice(product.id, { label: only.label }, only.price);
+      if (!changed) await addPrice(product.id, only.price, only.label);
+      return withList(changed ? `Changed ${product.name} (${only.label}) to ${formatGHS(only.price)}.` : `Added size ${only.label}.`, product.name, await getPrices(product.id));
+    }
+    // --- One price with no size, but the product has several: ask before wiping the list ---
+    if (current.length > 1) {
+      const p = only.price;
+      const reply: Reply = {
+        text: `${product.name} has ${current.length} prices (${formatPrices(current)}). Replace them all with ${formatGHS(p)}, or add ${formatGHS(p)} to the list?`,
+        options: [
+          { id: `PRICE SET ${product.name} ${p}`, title: 'Replace all' },
+          { id: `PRICE ADD ${product.name} ${p}`, title: 'Add to the list' },
+        ],
+      };
+      return reply;
+    }
+  }
+
+  // --- Set the whole list (several prices, PRICE SET, or a product with 0-1 prices) ---
+  await setPrices(product.id, parsed.prices);
+  return withList('Prices saved.', product.name, await getPrices(product.id));
 };
+
+/** "<what happened>\njollof: small GHS 30 · ...\n<how to sell it>" */
+function withList(done: string, name: string, prices: { price: number; label: string | null }[]): string {
+  if (!prices.length) return `${done}\n${name} has no prices now. Set one with: PRICE ${name} 30`;
+  const sized = prices.find((p) => p.label);
+  const example = prices.length === 1
+    ? `sold 3 ${name} (= ${formatGHS(prices[0].price * 3)})`
+    : sized
+      ? `sold 2 ${sized.label} ${name}`
+      : `sold 2 ${name} (I'll ask which price)`;
+  return `${done}\n${name}: ${formatPrices(prices)}\nNow you can send: ${example}`;
+}
+
+async function listAll(businessId: number): Promise<string> {
+  const { rows } = await db.query<{ name: string; price: string; label: string | null }>(
+    `SELECT p.name, pp.price, pp.label FROM product_prices pp JOIN products p ON p.id = pp.product_id
+     WHERE p.business_id = $1 ORDER BY lower(p.name), pp.price`,
+    [businessId]
+  );
+  if (rows.length === 0) return 'No prices saved yet. e.g. PRICE jollof 30, or PRICE jollof small 30, medium 40, large 50';
+  const byProduct = new Map<string, { price: number; label: string | null }[]>();
+  for (const r of rows) {
+    if (!byProduct.has(r.name)) byProduct.set(r.name, []);
+    byProduct.get(r.name)!.push({ price: parseFloat(r.price), label: r.label });
+  }
+  return ['Your prices:', ...[...byProduct].map(([name, prices]) => `${name}: ${formatPrices(prices)}`)].join('\n');
+}
