@@ -15,6 +15,7 @@ import { handleOwe, handlePaidTo, handleOwing } from './handlers/payables';
 import { handleClose } from './handlers/close';
 import { handleRemind } from './handlers/remind';
 import { handleLink } from './handlers/link';
+import { handlePayout } from './handlers/payout';
 import { CommandHandler, Reply, ReplyOption } from './types';
 
 const HANDLERS: Record<string, CommandHandler> = {
@@ -36,6 +37,7 @@ const HANDLERS: Record<string, CommandHandler> = {
   CLOSE: handleClose,
   REMIND: handleRemind,
   LINK: handleLink,
+  PAYOUT: handlePayout,
   EDIT: handleEdit,
 };
 
@@ -138,7 +140,7 @@ e 80 gas refill
 Prices: PRICE jollof 30 40 50 (PRICE lists them)
 Stock: STOCK ADD 20 jollof, STOCK REMOVE 2 jollof
 Owed to you: OWED, PAID Kwame 50, REMIND Kwame
-Get paid: LINK 2 jollof (MoMo or card)
+Get paid: LINK 2 jollof (set up first: PAYOUT MTN 0551234567)
 You owe: OWE Mama Ngozi 500 | flour, PAID TO Mama Ngozi 200, OWING
 Deliveries: DELIVERY | Kwame | East Legon | 0551234567 | 40
 Customers: CUSTOMER ADD Ama 0551234567

@@ -176,6 +176,14 @@ CREATE TABLE IF NOT EXISTS payment_links (
   paid_at             TIMESTAMPTZ
 );
 
+-- Split payments: each vendor's Paystack subaccount (where their share of a
+-- link payment is paid, straight to their MoMo or bank) and a label to show
+-- them ("MTN MoMo 055•••4567, AMA MENSAH"). Each link stores its service fee,
+-- paid by the customer on top of `amount` and kept by the platform.
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS paystack_subaccount TEXT;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS payout_label TEXT;
+ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS fee NUMERIC(12,2) NOT NULL DEFAULT 0;
+
 -- Automatic summaries each owner switched on (SUMMARY DAILY ON 20:00 ...).
 -- Sent at send_time on the last day of each period; last_sent_for records the
 -- day it went out so it's sent once even with several servers running.

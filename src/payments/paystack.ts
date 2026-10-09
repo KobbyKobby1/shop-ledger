@@ -7,7 +7,7 @@ const API = 'https://api.paystack.co';
 const secretKey = () => process.env.PAYSTACK_SECRET_KEY ?? '';
 export const paystackConfigured = () => secretKey().startsWith('sk_');
 
-async function call<T>(method: 'GET' | 'POST', path: string, body?: object): Promise<T> {
+async function call<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: object): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method,
     headers: { Authorization: `Bearer ${secretKey()}`, 'Content-Type': 'application/json' },
@@ -18,22 +18,88 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: object): Pro
   return json.data as T;
 }
 
-/** Starts a payment; returns the Paystack checkout page to send the customer to. */
+/**
+ * Starts a payment; returns the Paystack checkout page to send the customer to.
+ * Split payment: the customer pays `totalGhs`; `feeGhs` of it goes to the
+ * platform's own account and the rest straight to the vendor's subaccount.
+ * Paystack's processing charge comes out of the platform's share ("account"
+ * bears it), so the vendor receives their full price.
+ */
 export function initializeTransaction(params: {
   email: string;
-  amountGhs: number;
+  totalGhs: number;
+  feeGhs: number;
+  subaccount: string;
   reference: string;
   callbackUrl: string;
   metadata: Record<string, unknown>;
 }): Promise<{ authorization_url: string; reference: string }> {
   return call('POST', '/transaction/initialize', {
     email: params.email,
-    amount: Math.round(params.amountGhs * 100),
+    amount: Math.round(params.totalGhs * 100),
     currency: 'GHS',
     reference: params.reference,
     callback_url: params.callbackUrl,
     metadata: params.metadata,
+    subaccount: params.subaccount,
+    transaction_charge: Math.round(params.feeGhs * 100),
+    bearer: 'account',
   });
+}
+
+export interface SettlementOption {
+  name: string;
+  code: string;
+  type: string; // 'mobile_money' or 'ghipss' (bank)
+}
+
+let settlementCache: SettlementOption[] | null = null;
+/** Where Ghanaian vendors can be paid: the MoMo networks and banks Paystack settles to. */
+export async function settlementOptions(): Promise<SettlementOption[]> {
+  if (!settlementCache) {
+    const data = await call<{ name: string; code: string; type: string }[]>('GET', '/bank?currency=GHS');
+    settlementCache = data.map((b) => ({ name: b.name, code: b.code, type: b.type }));
+  }
+  return settlementCache;
+}
+
+/** Whose account a number is, according to the bank or MoMo network. */
+export async function resolveAccount(accountNumber: string, bankCode: string): Promise<string> {
+  const data = await call<{ account_name: string }>(
+    'GET',
+    `/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`
+  );
+  return data.account_name;
+}
+
+/** Creates (or, with `existing`, repoints) the vendor's subaccount; returns its code. */
+export async function saveSubaccount(
+  params: { businessName: string; bankCode: string; accountNumber: string; phone: string },
+  existing?: string | null
+): Promise<string> {
+  const body = {
+    business_name: params.businessName,
+    settlement_bank: params.bankCode,
+    account_number: params.accountNumber,
+    percentage_charge: 0, // the platform fee is set per payment (transaction_charge)
+    primary_contact_phone: params.phone,
+    description: 'Shop Ledger vendor',
+  };
+  const data = existing
+    ? await call<{ subaccount_code: string }>('PUT', `/subaccount/${encodeURIComponent(existing)}`, body)
+    : await call<{ subaccount_code: string }>('POST', '/subaccount', body);
+  return data.subaccount_code ?? existing!;
+}
+
+/**
+ * The platform's service fee on a payment link, paid by the customer on top of
+ * the vendor's price. PLATFORM_FEE_PERCENT (default 3, which covers Paystack's
+ * charge with a margin) with a floor of PLATFORM_FEE_MIN (default GHS 0.50).
+ */
+export function serviceFee(amountGhs: number): number {
+  const pct = parseFloat(process.env.PLATFORM_FEE_PERCENT ?? '3');
+  const min = parseFloat(process.env.PLATFORM_FEE_MIN ?? '0.5');
+  return Math.round(Math.max((amountGhs * pct) / 100, min) * 100) / 100;
 }
 
 export interface VerifiedTransaction {

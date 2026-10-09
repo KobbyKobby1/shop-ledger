@@ -4,7 +4,7 @@ import { adjustStock } from '../db/products';
 import { getBalance } from '../db/credit';
 import { closestMatch, formatGHS, internationalPhone } from '../commands/parser';
 import { sendWhatsAppMessage } from '../whatsapp/client';
-import { channelName, VerifiedTransaction } from './paystack';
+import { channelName, serviceFee, VerifiedTransaction } from './paystack';
 
 /** The public address payment pages are served from (an ngrok URL in development). */
 export const publicUrl = () => (process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3000}`).replace(/\/$/, '');
@@ -20,7 +20,8 @@ export interface PaymentLink {
   quantity: string | null;
   price_label: string | null;
   customer_id: number | null;
-  amount: string;
+  amount: string; // the vendor's price
+  fee: string; // the service fee, paid by the customer on top
   status: 'open' | 'paid';
   paystack_reference: string | null;
 }
@@ -35,9 +36,9 @@ export async function createSaleLink(
 ): Promise<string> {
   const code = newCode();
   await db.query(
-    `INSERT INTO payment_links (code, business_id, kind, product_id, product_name, quantity, price_label, amount)
-     VALUES ($1, $2, 'sale', $3, $4, $5, $6, $7)`,
-    [code, businessId, item.productId, item.productName, item.quantity, item.label, item.amount]
+    `INSERT INTO payment_links (code, business_id, kind, product_id, product_name, quantity, price_label, amount, fee)
+     VALUES ($1, $2, 'sale', $3, $4, $5, $6, $7, $8)`,
+    [code, businessId, item.productId, item.productName, item.quantity, item.label, item.amount, serviceFee(item.amount)]
   );
   return code;
 }
@@ -53,15 +54,25 @@ export async function debtLink(businessId: number, customerId: number, amount: n
   if (rows[0]) return rows[0].code;
   const code = newCode();
   await db.query(
-    `INSERT INTO payment_links (code, business_id, kind, customer_id, amount) VALUES ($1, $2, 'debt', $3, $4)`,
-    [code, businessId, customerId, amount]
+    `INSERT INTO payment_links (code, business_id, kind, customer_id, amount, fee) VALUES ($1, $2, 'debt', $3, $4, $5)`,
+    [code, businessId, customerId, amount, serviceFee(amount)]
   );
   return code;
 }
 
-export async function findLink(code: string): Promise<(PaymentLink & { business_name: string; customer_name: string | null; customer_phone: string | null }) | null> {
+export async function findLink(code: string): Promise<
+  | (PaymentLink & {
+      business_name: string;
+      subaccount: string | null;
+      customer_name: string | null;
+      customer_phone: string | null;
+      payer_name: string | null;
+      paid_at: Date | null;
+    })
+  | null
+> {
   const { rows } = await db.query(
-    `SELECT l.*, b.name AS business_name, c.name AS customer_name, c.phone AS customer_phone
+    `SELECT l.*, b.name AS business_name, b.paystack_subaccount AS subaccount, c.name AS customer_name, c.phone AS customer_phone
      FROM payment_links l JOIN businesses b ON b.id = l.business_id LEFT JOIN customers c ON c.id = l.customer_id
      WHERE l.code = $1`,
     [code]
@@ -97,8 +108,10 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
     const link = rows[0];
     if (!link) return { outcome: 'rejected' as const };
     if (link.status === 'paid') return { outcome: 'already' as const };
-    if (tx.currency !== 'GHS' || tx.amount !== Math.round(parseFloat(link.amount) * 100)) {
-      console.error(`Payment ${tx.reference}: Paystack reported ${tx.currency} ${tx.amount / 100}, link expects GHS ${link.amount}`);
+    // The customer pays the vendor's price plus the service fee.
+    const expected = Math.round((parseFloat(link.amount) + parseFloat(link.fee)) * 100);
+    if (tx.currency !== 'GHS' || tx.amount !== expected) {
+      console.error(`Payment ${tx.reference}: Paystack reported ${tx.currency} ${tx.amount / 100}, link expects GHS ${expected / 100}`);
       return { outcome: 'rejected' as const };
     }
 

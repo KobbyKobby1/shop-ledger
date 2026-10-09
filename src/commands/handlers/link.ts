@@ -4,6 +4,7 @@ import { knownSaleWords, resolveProduct } from '../names';
 import { createSaleLink, linkUrl } from '../../payments/links';
 import { paystackConfigured } from '../../payments/paystack';
 import { CommandHandler, Reply, ReplyOption } from '../types';
+import { db } from '../../db/pool';
 
 const USAGE = `Couldn't read that. e.g.
 LINK 2 jollof (uses your saved price)
@@ -21,6 +22,13 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  */
 export const handleLink: CommandHandler = async (business, rest, rawMessage) => {
   if (!paystackConfigured()) return 'Payment links aren’t set up yet (the Paystack key is missing).';
+  // Money goes straight to the vendor (split payment), so they must say where first.
+  const { rows: payout } = await db.query<{ paystack_subaccount: string | null }>('SELECT paystack_subaccount FROM businesses WHERE id = $1', [business.id]);
+  if (!payout[0]?.paystack_subaccount) {
+    return `First tell me where to pay you. Customers’ payments go straight to your account, e.g.
+PAYOUT MTN 0551234567
+(or Telecel, AirtelTigo, or your bank name and account number)`;
+  }
 
   const [leadRaw, ...fields] = splitPipeArgs(rest);
   const lead = leadRaw ? parseSaleLead(leadRaw) : null;

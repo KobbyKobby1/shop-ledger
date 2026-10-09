@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import assert from 'assert';
-import { isValidPaystackSignature, channelName } from '../src/payments/paystack';
-import { escapeHtml, payPage } from '../src/payments/pages';
+import { isValidPaystackSignature, channelName, serviceFee } from '../src/payments/paystack';
+import { escapeHtml, payPage, receiptPage } from '../src/payments/pages';
 
 // Paystack webhooks: HMAC-SHA512 of the raw body with the secret key.
 const key = 'sk_test_example';
@@ -18,8 +18,18 @@ assert.equal(channelName('card'), 'Card');
 
 // Anything a vendor or customer typed is escaped before it reaches the page.
 assert.equal(escapeHtml(`<script>alert("x")</script> & 'q'`), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;q&#39;');
-const page = payPage({ code: 'abc', shop: 'Ama <b>Kitchen</b>', title: '2 × jollof', amount: 60, name: '"><script>', error: 'Bad <input>' });
+const bill = { shop: 'Ama <b>Kitchen</b>', lines: [{ what: '2 × jollof (large)', each: 'GHS 50.00 each', amount: 100 }], subtotal: 100, fee: 3 };
+const page = payPage({ code: 'abc', bill, name: '"><script>', error: 'Bad <input>' });
 assert.ok(!page.includes('<script>') && !page.includes('<b>Kitchen'), 'payment page escapes shop name, prefilled values and errors');
-assert.ok(page.includes('GHS 60.00'), 'payment page shows the amount');
+// The breakdown: what goes to the shop, the service fee, and the total paid.
+assert.ok(page.includes('GHS 100.00') && page.includes('Service fee') && page.includes('GHS 3.00'), 'page shows the vendor price and the fee');
+assert.ok(page.includes('Pay GHS 103.00'), 'the button charges price + fee');
+const receipt = receiptPage({ bill, payer: 'Ama', paidAt: new Date('2026-10-09T17:50:00Z'), reference: 'abc' });
+assert.ok(receipt.includes('PAID') && receipt.includes('GHS 103.00'), 'receipt is the stamped slip with the total');
+
+// The service fee: 3% by default, never under GHS 0.50.
+assert.equal(serviceFee(100), 3);
+assert.equal(serviceFee(10), 0.5);
+assert.equal(serviceFee(33.33), 1);
 
 console.log('ok - payments (webhook signature, page escaping)');

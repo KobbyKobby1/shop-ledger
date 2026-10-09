@@ -3,7 +3,7 @@ import express, { Request, Response, Router } from 'express';
 import { internationalPhone } from '../commands/parser';
 import { findLink, startPayment, completePayment, linkUrl } from './links';
 import { initializeTransaction, isValidPaystackSignature, paystackConfigured, verifyTransaction } from './paystack';
-import { payPage, messagePage } from './pages';
+import { Bill, payPage, receiptPage, messagePage } from './pages';
 
 export const paymentsRouter = Router();
 paymentsRouter.use(express.urlencoded({ extended: false, limit: '10kb' }));
@@ -13,31 +13,44 @@ paymentsRouter.use(express.urlencoded({ extended: false, limit: '10kb' }));
 const safe = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) => {
   fn(req, res).catch((err) => {
     console.error(`Payment page ${req.method} ${req.path} failed:`, err);
-    if (!res.headersSent) res.status(500).send(messagePage('', '⚠️', 'Something went wrong', 'Please try again in a minute.'));
+    if (!res.headersSent) res.status(500).send(messagePage('Something went wrong', 'Please try again in a minute.'));
   });
 };
 
-const title = (l: NonNullable<Awaited<ReturnType<typeof findLink>>>) =>
-  l.kind === 'debt'
-    ? `Payment of what you owe`
-    : `${l.quantity && parseFloat(l.quantity) !== 1 ? `${parseFloat(l.quantity)} × ` : ''}${l.product_name}${l.price_label ? ` (${l.price_label})` : ''}`;
+type Link = NonNullable<Awaited<ReturnType<typeof findLink>>>;
+const money = (n: number) => `GHS ${n.toFixed(2)}`;
+
+/** The link as the slip shows it: item line(s), what goes to the shop, the fee. */
+function billFor(link: Link): Bill {
+  const amount = parseFloat(link.amount);
+  const fee = parseFloat(link.fee);
+  if (link.kind === 'debt') {
+    return { shop: link.business_name, lines: [{ what: `What you owe ${link.business_name}`, amount }], subtotal: amount, fee };
+  }
+  const qty = link.quantity ? parseFloat(link.quantity) : 1;
+  const name = `${link.product_name}${link.price_label ? ` (${link.price_label})` : ''}`;
+  return {
+    shop: link.business_name,
+    lines: [{ what: qty !== 1 ? `${qty} × ${name}` : name, each: qty !== 1 ? `${money(amount / qty)} each` : undefined, amount }],
+    subtotal: amount,
+    fee,
+  };
+}
 
 const notFound = (res: Response) =>
-  res.status(404).send(messagePage('', '🔍', 'Link not found', 'This payment link is not valid. Ask the shop to send it again.'));
-const alreadyPaid = (res: Response, shop: string) =>
-  res.send(messagePage(shop, '✅', 'Already paid', 'This has been paid. Thank you!'));
+  res.status(404).send(messagePage('This link doesn’t work', 'Ask the shop to send you a new payment link.'));
+const receipt = (res: Response, link: Link) =>
+  res.send(receiptPage({ bill: billFor(link), payer: link.payer_name, paidAt: link.paid_at, reference: link.code }));
 
-/** The payment page the customer opens. */
+/** The payment page the customer opens (or their receipt, once paid). */
 paymentsRouter.get('/p/:code', safe(async (req, res) => {
   const link = await findLink(req.params.code);
   if (!link) return notFound(res);
-  if (link.status === 'paid') return alreadyPaid(res, link.business_name);
+  if (link.status === 'paid') return receipt(res, link);
   res.send(
     payPage({
       code: link.code,
-      shop: link.business_name,
-      title: title(link),
-      amount: parseFloat(link.amount),
+      bill: billFor(link),
       // A debt link already knows who it's for.
       name: link.customer_name ?? undefined,
       phone: link.customer_phone ? `+${link.customer_phone}` : undefined,
@@ -49,7 +62,7 @@ paymentsRouter.get('/p/:code', safe(async (req, res) => {
 paymentsRouter.post('/p/:code', safe(async (req, res) => {
   const link = await findLink(req.params.code);
   if (!link) return notFound(res);
-  if (link.status === 'paid') return alreadyPaid(res, link.business_name);
+  if (link.status === 'paid') return receipt(res, link);
 
   const name = String(req.body?.name ?? '').trim().slice(0, 80);
   const phoneTyped = String(req.body?.phone ?? '').trim().slice(0, 20);
@@ -57,13 +70,13 @@ paymentsRouter.post('/p/:code', safe(async (req, res) => {
   const phone = internationalPhone(phoneTyped);
   const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTyped) ? emailTyped : null;
   const again = (error: string) =>
-    res.status(400).send(
-      payPage({ code: link.code, shop: link.business_name, title: title(link), amount: parseFloat(link.amount), name, phone: phoneTyped, email: emailTyped, error })
-    );
-  if (!name) return again('Please enter your name.');
-  if (!phone) return again('Please enter a valid phone number, e.g. 055 123 4567.');
-  if (emailTyped && !email) return again('That email address doesn’t look right. You can leave it empty.');
-  if (!paystackConfigured()) return again('Payments are not set up yet. Please pay the shop directly.');
+    res.status(400).send(payPage({ code: link.code, bill: billFor(link), name, phone: phoneTyped, email: emailTyped, error }));
+  if (!name) return again('Enter your name.');
+  if (!phone) return again('Enter a phone number like 055 123 4567.');
+  if (emailTyped && !email) return again('That email address isn’t complete. Fix it or leave it empty.');
+  if (!paystackConfigured() || !link.subaccount) {
+    return again(`${link.business_name} hasn’t finished setting up payments yet. Pay them directly for now.`);
+  }
 
   // Each attempt gets its own reference; only a confirmed one gets recorded.
   const reference = `SL-${link.code}-${crypto.randomBytes(4).toString('hex')}`;
@@ -72,7 +85,9 @@ paymentsRouter.post('/p/:code', safe(async (req, res) => {
     const checkout = await initializeTransaction({
       // Paystack requires an email; customers without one get a placeholder tied to their number.
       email: email ?? `${phone}@customers.shopledger.app`,
-      amountGhs: parseFloat(link.amount),
+      totalGhs: parseFloat(link.amount) + parseFloat(link.fee),
+      feeGhs: parseFloat(link.fee),
+      subaccount: link.subaccount,
       reference,
       callbackUrl: `${linkUrl(link.code)}/done`,
       metadata: { link: link.code, shop: link.business_name },
@@ -80,7 +95,7 @@ paymentsRouter.post('/p/:code', safe(async (req, res) => {
     res.redirect(303, checkout.authorization_url);
   } catch (err) {
     console.error('Starting payment failed:', err);
-    again('We couldn’t start the payment. Please try again in a minute.');
+    again('Paystack didn’t respond. Try again in a minute.');
   }
 }));
 
@@ -97,11 +112,12 @@ paymentsRouter.get('/p/:code/done', safe(async (req, res) => {
     }
   }
   const now = await findLink(req.params.code);
-  if (now?.status === 'paid') {
-    return res.send(messagePage(link.business_name, '✅', 'Payment received', `Thank you! ${link.business_name} has been notified.`));
-  }
+  if (now?.status === 'paid') return receipt(res, now);
   res.send(
-    messagePage(link.business_name, '⏳', 'Payment not confirmed yet', 'If you completed the payment, it will be confirmed shortly. Otherwise, go back to the link and try again.')
+    messagePage(
+      'Payment not confirmed yet',
+      'If you finished paying, this page will show your receipt in a minute. Refresh it, or open the link again. If you didn’t finish, open the link and pay again.'
+    )
   );
 }));
 

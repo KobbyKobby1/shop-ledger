@@ -41,6 +41,7 @@ Bot replies:  Sale #231 recorded
 | Who owes you | `OWED` or `OWED <customer>` | `OWED Kwame` |
 | Chase a debt | `REMIND <customer> [phone]` (or `REMIND` for a list) | `REMIND Kwame 0551234567` |
 | Payment link | `LINK <what's being sold>` | `LINK 2 jollof`, `LINK jollof for 60` |
+| Where link payments go | `PAYOUT <network or bank> <number>` | `PAYOUT MTN 0551234567` |
 | Bought on credit (you owe a supplier) | `OWE <supplier> <amount> \| <what for>` | `OWE Mama Ngozi 500 \| shea butter` |
 | Paid a supplier | `PAID TO <supplier> <amount>` | `PAID TO Mama Ngozi 200` |
 | Who you owe | `OWING` or `OWING <supplier>` | `OWING` |
@@ -128,12 +129,30 @@ field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
 ### Payment links
 
 `LINK 2 jollof` gives the owner a link to send their customer. The customer
-opens a simple page (shop name, item, amount), types their **name, phone and
-optionally email**, and pays by MoMo or card through Paystack. When Paystack
-confirms it, the sale records itself — stock goes down, the customer is saved
-with their number — and the owner gets *"✅ Ama paid GHS 60 for 2 jollof
-(MoMo)"*. `LINK` reads the item like `SALE` does (sizes, saved prices,
-`LINK jollof for 60`).
+opens a page laid out like a market receipt: the item (`2 × jollof (large)`,
+price each), what goes to the shop, the **service fee**, and the **total**.
+They type their **name, phone and optionally email**, and pay by MoMo or card
+through Paystack. When Paystack confirms it, the sale records itself — stock
+goes down, the customer is saved with their number — and the owner gets
+*"✅ Ama paid GHS 100 for 2 jollof (large) (MoMo)"*. The customer lands on the
+same receipt with a **PAID** stamp, and can reopen the link any time to see it.
+`LINK` reads the item like `SALE` does (sizes, saved prices, `LINK jollof for 60`).
+
+**Split payments — the platform never holds a vendor's money.** Before their
+first link, the owner says where to be paid: `PAYOUT MTN 0551234567` (or
+Telecel, AirtelTigo, or a bank name and account number). The bot asks the
+network or bank whose account it is and shows the name — *"MTN MoMo says
+0551234567 belongs to AMA MENSAH. Should link payments be paid here? [Yes, pay
+me here]"* — so a mistyped number can't send money to a stranger. Each payment
+is then split by Paystack: the vendor's full price goes straight to their
+account; the service fee goes to the platform, which also covers Paystack's own
+charge. `PAYOUT` alone shows the current payout account.
+
+The service fee is `PLATFORM_FEE_PERCENT` (default 3%) with a minimum of
+`PLATFORM_FEE_MIN` (default GHS 0.50). Paystack takes about 2% of the total in
+Ghana, so 3% leaves the platform roughly 1% of each sale (in a test payment of
+GHS 103: GHS 100 to the vendor, GHS 2.01 to Paystack, GHS 0.99 to the platform).
+Sales are recorded at the vendor's price; the fee never enters their books.
 
 With payments set up, every `REMIND` message carries a link for exactly what
 the customer owes; paying through it records the repayment automatically.
@@ -141,13 +160,9 @@ the customer owes; paying through it records the repayment automatically.
 How it stays safe: the amount always comes from the link, never the page; a
 payment is recorded only after Paystack confirms it (its signed webhook, and a
 direct "verify" call when the customer returns), and only once however many
-times it's reported. Setup: `PAYSTACK_SECRET_KEY` and `PUBLIC_URL` in `.env`,
-and in Paystack's dashboard set the webhook URL to
-`<PUBLIC_URL>/paystack/webhook`.
-
-> Not yet: money goes into the platform's Paystack account. Before real
-> payments, each vendor needs a Paystack subaccount so their share is paid
-> straight to them (split payments).
+times it's reported; the amount paid must equal the vendor's price plus the fee.
+Setup: `PAYSTACK_SECRET_KEY`, `PUBLIC_URL` and the fee settings in `.env`, and
+in Paystack's dashboard set the webhook URL to `<PUBLIC_URL>/paystack/webhook`.
 
 ### End-of-day cash check
 
