@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { db, withTransaction } from '../db/pool';
 import { adjustStock } from '../db/products';
 import { getBalance } from '../db/credit';
-import { formatGHS, internationalPhone } from '../commands/parser';
+import { closestMatch, formatGHS, internationalPhone } from '../commands/parser';
 import { sendWhatsAppMessage } from '../whatsapp/client';
 import { channelName, VerifiedTransaction } from './paystack';
 
@@ -102,7 +102,13 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
       return { outcome: 'rejected' as const };
     }
 
-    const customerId = link.customer_id ?? (await upsertPayer(link.business_id, link.payer_name, link.payer_phone, link.payer_email));
+    // A debt link already knows its customer; a sale link saves whoever paid.
+    const payer = link.customer_id
+      ? { id: link.customer_id, name: link.payer_name }
+      : await upsertPayer(link.business_id, link.payer_name, link.payer_phone, link.payer_email);
+    const customerId = payer.id;
+    // "Ama Mensah (saved as Ama)" when the saved name differs from what they typed.
+    const who = payer.name.toLowerCase() === link.payer_name.toLowerCase() ? link.payer_name : `${link.payer_name} (saved as ${payer.name})`;
     const method = channelName(tx.channel);
     const amount = parseFloat(link.amount);
     let note: string;
@@ -117,7 +123,7 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
       );
       await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now(), sale_id = $2 WHERE id = $1`, [link.id, sale[0].id]);
       const what = `${quantity !== 1 ? `${quantity} ` : ''}${link.product_name}${link.price_label ? ` (${link.price_label})` : ''}`;
-      note = `✅ ${link.payer_name} paid ${formatGHS(amount)} for ${what} (${method}).\nSale #${sale[0].id} recorded and stock updated. Their number is saved.`;
+      note = `✅ ${who} paid ${formatGHS(amount)} for ${what} (${method}).\nSale #${sale[0].id} recorded and stock updated. Their number is saved.`;
     } else {
       const { rows: payment } = await db.query<{ id: string }>(
         `INSERT INTO credit_payments (business_id, customer_id, amount, raw_message) VALUES ($1, $2, $3, $4) RETURNING id`,
@@ -125,7 +131,7 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
       );
       await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now(), credit_payment_id = $2 WHERE id = $1`, [link.id, payment[0].id]);
       const left = await getBalance(link.business_id, customerId);
-      note = `✅ ${link.payer_name} paid ${formatGHS(amount)} of what they owe (${method}).\nPayment #${payment[0].id} recorded. ${left > 0 ? `Still owes ${formatGHS(left)}.` : 'All paid up.'}`;
+      note = `✅ ${who} paid ${formatGHS(amount)} of what they owe (${method}).\nPayment #${payment[0].id} recorded. ${left > 0 ? `Still owes ${formatGHS(left)}.` : 'All paid up.'}`;
     }
 
     const { rows: owner } = await db.query<{ phone: string }>('SELECT owner_whatsapp_number AS phone FROM businesses WHERE id = $1', [link.business_id]);
@@ -141,20 +147,33 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
   return result.outcome;
 }
 
-/** The paying customer: matched by phone, else by name, else added — with the details they typed. */
-async function upsertPayer(businessId: number, name: string, phone: string, email: string | null): Promise<number> {
+/**
+ * The paying customer, with the details they typed. A saved customer with the
+ * same phone is only reused when the names agree ("Ama Mensah" = saved "Ama",
+ * or a close spelling): families share phones, and a payment from Ama mustn't
+ * land in Efua's history. Otherwise the payer is matched by exact name, or added.
+ */
+async function upsertPayer(businessId: number, name: string, phone: string, email: string | null): Promise<{ id: number; name: string }> {
   const intl = internationalPhone(phone) ?? phone;
-  const byPhone = await db.query<{ id: number }>('SELECT id FROM customers WHERE business_id = $1 AND phone = $2 LIMIT 1', [businessId, intl]);
-  if (byPhone.rows[0]) {
-    if (email) await db.query('UPDATE customers SET email = COALESCE(email, $2) WHERE id = $1', [byPhone.rows[0].id, email]);
-    return byPhone.rows[0].id;
+  const firstWord = (s: string) => s.trim().toLowerCase().split(/\s+/)[0];
+  const { rows: samePhone } = await db.query<{ id: number; name: string }>(
+    'SELECT id, name FROM customers WHERE business_id = $1 AND phone = $2',
+    [businessId, intl]
+  );
+  const match =
+    samePhone.find((c) => c.name.toLowerCase() === name.toLowerCase()) ??
+    samePhone.find((c) => firstWord(c.name) === firstWord(name)) ??
+    samePhone.find((c) => closestMatch(name, [c.name]) !== null);
+  if (match) {
+    if (email) await db.query('UPDATE customers SET email = COALESCE(email, $2) WHERE id = $1', [match.id, email]);
+    return match;
   }
-  const { rows } = await db.query<{ id: number }>(
+  const { rows } = await db.query<{ id: number; name: string }>(
     `INSERT INTO customers (business_id, name, phone, email) VALUES ($1, $2, $3, $4)
      ON CONFLICT (business_id, name) DO UPDATE
        SET phone = COALESCE(customers.phone, EXCLUDED.phone), email = COALESCE(customers.email, EXCLUDED.email)
-     RETURNING id`,
+     RETURNING id, name`,
     [businessId, name, intl, email]
   );
-  return rows[0].id;
+  return rows[0];
 }
