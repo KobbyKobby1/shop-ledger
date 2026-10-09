@@ -40,6 +40,7 @@ Bot replies:  Sale #231 recorded
 | Credit repayment | `PAID <customer> <amount>` | `PAID Kwame 50` |
 | Who owes you | `OWED` or `OWED <customer>` | `OWED Kwame` |
 | Chase a debt | `REMIND <customer> [phone]` (or `REMIND` for a list) | `REMIND Kwame 0551234567` |
+| Payment link | `LINK <what's being sold>` | `LINK 2 jollof`, `LINK jollof for 60` |
 | Bought on credit (you owe a supplier) | `OWE <supplier> <amount> \| <what for>` | `OWE Mama Ngozi 500 \| shea butter` |
 | Paid a supplier | `PAID TO <supplier> <amount>` | `PAID TO Mama Ngozi 200` |
 | Who you owe | `OWING` or `OWING <supplier>` | `OWING` |
@@ -123,6 +124,30 @@ field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
   records goods bought on credit (counted as an expense, marked as a bill),
   `PAID TO Mama Ngozi 200` records paying her, and `OWING` lists every
   supplier you owe. Supplier names get the same "did you mean" typo check.
+
+### Payment links
+
+`LINK 2 jollof` gives the owner a link to send their customer. The customer
+opens a simple page (shop name, item, amount), types their **name, phone and
+optionally email**, and pays by MoMo or card through Paystack. When Paystack
+confirms it, the sale records itself — stock goes down, the customer is saved
+with their number — and the owner gets *"✅ Ama paid GHS 60 for 2 jollof
+(MoMo)"*. `LINK` reads the item like `SALE` does (sizes, saved prices,
+`LINK jollof for 60`).
+
+With payments set up, every `REMIND` message carries a link for exactly what
+the customer owes; paying through it records the repayment automatically.
+
+How it stays safe: the amount always comes from the link, never the page; a
+payment is recorded only after Paystack confirms it (its signed webhook, and a
+direct "verify" call when the customer returns), and only once however many
+times it's reported. Setup: `PAYSTACK_SECRET_KEY` and `PUBLIC_URL` in `.env`,
+and in Paystack's dashboard set the webhook URL to
+`<PUBLIC_URL>/paystack/webhook`.
+
+> Not yet: money goes into the platform's Paystack account. Before real
+> payments, each vendor needs a Paystack subaccount so their share is paid
+> straight to them (split payments).
 
 ### End-of-day cash check
 
@@ -286,6 +311,10 @@ src/
     businesses.ts           — business lookup/registration
     customers.ts, products.ts — lookups and create-if-new helpers
     credit.ts               — what customers owe you and what you owe suppliers
+  payments/
+    paystack.ts             — Paystack API calls and webhook signature check
+    links.ts                — payment links; records a confirmed payment exactly once
+    pages.ts, routes.ts     — the customer's payment page and the /paystack/webhook route
   whatsapp/
     client.ts               — sends replies, buttons, documents and templates
     webhook.ts              — receives messages, verifies signatures, dedupes retries

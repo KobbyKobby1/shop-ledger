@@ -149,6 +149,33 @@ CREATE TABLE IF NOT EXISTS daily_closes (
 -- Cash the day started with (CLOSE 820 | start 300); expected includes it.
 ALTER TABLE daily_closes ADD COLUMN IF NOT EXISTS opening NUMERIC(12,2) NOT NULL DEFAULT 0;
 
+-- Payment links (LINK 2 jollof): the customer opens /p/<code>, fills in their
+-- name and phone, pays through Paystack, and the sale (or, for a debt link, the
+-- repayment) records itself with their details. `amount` is the only amount
+-- ever charged; nothing on the page can change it.
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS email TEXT;
+CREATE TABLE IF NOT EXISTS payment_links (
+  id                  BIGSERIAL PRIMARY KEY,
+  code                TEXT NOT NULL UNIQUE,              -- random, unguessable; in the URL
+  business_id         BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  kind                TEXT NOT NULL CHECK (kind IN ('sale', 'debt')),
+  product_id          BIGINT REFERENCES products(id) ON DELETE SET NULL,
+  product_name        TEXT,
+  quantity            NUMERIC(12,2),
+  price_label         TEXT,
+  customer_id         BIGINT REFERENCES customers(id) ON DELETE SET NULL, -- debt links: who owes
+  amount              NUMERIC(12,2) NOT NULL,
+  status              TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'paid')),
+  payer_name          TEXT,
+  payer_phone         TEXT,
+  payer_email         TEXT,
+  paystack_reference  TEXT UNIQUE,
+  sale_id             BIGINT REFERENCES sales(id) ON DELETE SET NULL,
+  credit_payment_id   BIGINT REFERENCES credit_payments(id) ON DELETE SET NULL,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  paid_at             TIMESTAMPTZ
+);
+
 -- Automatic summaries each owner switched on (SUMMARY DAILY ON 20:00 ...).
 -- Sent at send_time on the last day of each period; last_sent_for records the
 -- day it went out so it's sent once even with several servers running.

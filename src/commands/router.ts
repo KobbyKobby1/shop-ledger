@@ -14,6 +14,7 @@ import { handlePaid, handleOwed } from './handlers/credit';
 import { handleOwe, handlePaidTo, handleOwing } from './handlers/payables';
 import { handleClose } from './handlers/close';
 import { handleRemind } from './handlers/remind';
+import { handleLink } from './handlers/link';
 import { CommandHandler, Reply, ReplyOption } from './types';
 
 const HANDLERS: Record<string, CommandHandler> = {
@@ -34,6 +35,7 @@ const HANDLERS: Record<string, CommandHandler> = {
   OWING: handleOwing,
   CLOSE: handleClose,
   REMIND: handleRemind,
+  LINK: handleLink,
   EDIT: handleEdit,
 };
 
@@ -103,6 +105,7 @@ const ALIASES: Record<string, string> = {
   DEBTORS: 'OWED',
   CREDITORS: 'OWING',
   CHASE: 'REMIND',
+  PAYLINK: 'LINK',
   FIX: 'EDIT',
   STATEMENTS: 'STATEMENT',
   SUMMARIES: 'SUMMARY',
@@ -127,29 +130,23 @@ export const MENU: ReplyOption[] = [
   { id: 'DELIVERY', title: 'How to add a delivery' },
 ];
 
-export const HELP_TEXT = `Shop Ledger commands:
-SALE <amount> | <product> | <customer> | <payment>
-SALE <qty> <product> | <customer> | <payment>
-PRICE <product> <price> [more prices] (PRICE alone lists them)
-On credit: SALE <amount> | <product> | <customer> | CREDIT
-PAID <customer> <amount>
-OWED (who owes you); REMIND <customer> (chase a debt)
-OWE <supplier> <amount> | <what> (you bought on credit)
-PAID TO <supplier> <amount>; OWING (who you owe)
-CLOSE <cash counted> (end-of-day check)
-EXPENSE <amount> | <description>
-STOCK ADD <qty> | <product>  (or STOCK REMOVE)
-DELIVERY | <customer> | <location> | <phone> | <amount>
-CUSTOMER ADD | <name> | <phone>
-REPORT (today), REPORT MONTH / LAST MONTH / YEAR...
-REPORT 1/9 - 30/9 (any dates)
-STATEMENT 1/9 - 30/9 (PDF of every transaction)
-SUMMARY (automatic daily/weekly/monthly summaries)
-UNDO (remove your last record)
-EDIT <new details> (fix your last record)
+export const HELP_TEXT = `Shop Ledger: just type what happened, e.g.
+sold 3 jollof to Kwame for 90 momo
+sold 2 jollof to Ama credit
+e 80 gas refill
 
-Use | or commas between fields. Shortcuts: S = SALE, E = EXPENSE, R = REPORT.
-e.g. s 150, rice, ama, momo`;
+Prices: PRICE jollof 30 40 50 (PRICE lists them)
+Stock: STOCK ADD 20 jollof, STOCK REMOVE 2 jollof
+Owed to you: OWED, PAID Kwame 50, REMIND Kwame
+Get paid: LINK 2 jollof (MoMo or card)
+You owe: OWE Mama Ngozi 500 | flour, PAID TO Mama Ngozi 200, OWING
+Deliveries: DELIVERY | Kwame | East Legon | 0551234567 | 40
+Customers: CUSTOMER ADD Ama 0551234567
+End of day: CLOSE 820 (cash you counted)
+Reports: REPORT, REPORT MONTH, REPORT 1/9 - 30/9
+Statement PDF: STATEMENT 1/9 - 30/9
+Auto summaries: SUMMARY
+Mistakes: UNDO, or EDIT with the right details`;
 
 const HELP: Reply = { text: HELP_TEXT, options: MENU };
 

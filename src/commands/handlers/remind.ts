@@ -4,6 +4,8 @@ import { formatGHS, internationalPhone, whatsappLink } from '../parser';
 import { TIMEZONE } from '../dates';
 import { resolveCustomer } from '../names';
 import { CommandHandler, Reply } from '../types';
+import { debtLink, linkUrl } from '../../payments/links';
+import { paystackConfigured } from '../../payments/paystack';
 
 const DATE = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, day: 'numeric', month: 'short' });
 
@@ -69,7 +71,9 @@ export const handleRemind: CommandHandler = async (business, rest, rawMessage) =
   const message =
     `Hello ${customer.name}, this is ${business.name}. ` +
     `A friendly reminder that ${formatGHS(balance)} is still outstanding${lastItem}. ` +
-    `Please let us know when you can pay. Thank you! 🙏`;
+    (paystackConfigured()
+      ? `You can pay by MoMo or card here: ${linkUrl(await debtLink(business.id, customer.id, balance))} Thank you! 🙏`
+      : `Please let us know when you can pay. Thank you! 🙏`);
 
   return [
     `Reminder for ${customer.name} (owes ${formatGHS(balance)}). Tap the link to open WhatsApp and send it:`,
@@ -77,6 +81,8 @@ export const handleRemind: CommandHandler = async (business, rest, rawMessage) =
     '',
     `It says: "${message}"`,
     '',
-    `When they pay, send: PAID ${customer.name} ${balance}`,
+    paystackConfigured()
+      ? 'When they pay through the link, it records itself.'
+      : `When they pay, send: PAID ${customer.name} ${balance}`,
   ].join('\n');
 };

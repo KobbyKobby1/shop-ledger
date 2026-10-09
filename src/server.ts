@@ -2,6 +2,7 @@ import express from 'express';
 import dotenv from 'dotenv';
 import { webhookRouter } from './whatsapp/webhook';
 import { startSummaryScheduler } from './reports/scheduler';
+import { paymentsRouter } from './payments/routes';
 
 dotenv.config();
 
@@ -20,6 +21,9 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 // Meta calls this same path for both the GET verification handshake
 // and every POST'd incoming message.
 app.use('/webhook', webhookRouter);
+
+// Customer payment pages (/p/<code>) and Paystack's webhook (/paystack/webhook).
+app.use(paymentsRouter);
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 app.listen(PORT, () => {
