@@ -73,5 +73,7 @@ export const handleOwed: CommandHandler = async (business, rest, rawMessage) => 
     'Customers who owe you:',
     ...debtors.map((d) => `${d.name} - ${formatGHS(d.balance)}`),
     `Total: ${formatGHS(total)}`,
+    '',
+    'Send REMIND <name> for a ready-to-send reminder.',
   ].join('\n');
 };

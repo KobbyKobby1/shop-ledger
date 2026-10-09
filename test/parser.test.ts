@@ -1,4 +1,4 @@
-import { splitCommand, splitPipeArgs, splitAmountFirst, parseAmount, parseSaleLead, closestMatch, unquote, splitSalePhrase, parsePriceList, splitSizeLabel, matchPrice } from '../src/commands/parser';
+import { splitCommand, splitPipeArgs, splitAmountFirst, parseAmount, parseSaleLead, closestMatch, unquote, splitSalePhrase, parsePriceList, splitSizeLabel, matchPrice, internationalPhone, whatsappLink } from '../src/commands/parser';
 import { didYouMean } from '../src/commands/types';
 
 function assertEqual(actual: unknown, expected: unknown, label: string) {
@@ -204,3 +204,15 @@ assertEqual(
   'splitSalePhrase: multi-word product and customer around "to"'
 );
 assertEqual(splitSalePhrase('jollof for GHS 120 momo', noNames), [{ product: 'jollof', payment: 'momo', amount: 120 }], 'splitSalePhrase: "for" + amount is not a customer');
+
+// Phone numbers for WhatsApp links: local Ghana numbers get 233 instead of the leading 0.
+assertEqual(internationalPhone('055 123 4567'), '233551234567', 'internationalPhone: local with spaces');
+assertEqual(internationalPhone('+233 55-123-4567'), '233551234567', 'internationalPhone: already international');
+assertEqual(internationalPhone('0551234567'), '233551234567', 'internationalPhone: local');
+assertEqual(internationalPhone('12345'), null, 'internationalPhone: too short');
+assertEqual(internationalPhone('call me'), null, 'internationalPhone: not a number');
+assertEqual(
+  whatsappLink('233551234567', 'Hi Kwame, GHS 150 & thanks'),
+  'https://wa.me/233551234567?text=Hi%20Kwame%2C%20GHS%20150%20%26%20thanks',
+  'whatsappLink: text is URL-encoded'
+);

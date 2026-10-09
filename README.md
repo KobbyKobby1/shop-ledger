@@ -39,6 +39,7 @@ Bot replies:  Sale #231 recorded
 | List prices | `PRICE` or `PRICE <product>` | `PRICE jollof` |
 | Credit repayment | `PAID <customer> <amount>` | `PAID Kwame 50` |
 | Who owes you | `OWED` or `OWED <customer>` | `OWED Kwame` |
+| Chase a debt | `REMIND <customer> [phone]` (or `REMIND` for a list) | `REMIND Kwame 0551234567` |
 | Bought on credit (you owe a supplier) | `OWE <supplier> <amount> \| <what for>` | `OWE Mama Ngozi 500 \| shea butter` |
 | Paid a supplier | `PAID TO <supplier> <amount>` | `PAID TO Mama Ngozi 200` |
 | Who you owe | `OWING` or `OWING <supplier>` | `OWING` |
@@ -112,6 +113,12 @@ field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
 - A sale paid with `CREDIT` (or `owe`, `owing`, `later`, `pay later`, `debt`)
   is money owed to you. `PAID` records repayments; `OWED` shows who owes what
   (credit sales minus repayments).
+- **Chasing debts:** `REMIND Kwame` replies with a tap-to-send link that opens
+  WhatsApp to Kwame with a polite reminder already written — what he owes,
+  his latest credit purchase, and the shop's name. The owner sends it from
+  their own WhatsApp, so it's free and needs no Meta template. Add the number
+  the first time (`REMIND Kwame 055 123 4567`) and it's remembered;
+  `REMIND` alone lists everyone who owes, tap one to remind them.
 - **Payables**, the other direction: `OWE Mama Ngozi 500 | shea butter`
   records goods bought on credit (counted as an expense, marked as a bill),
   `PAID TO Mama Ngozi 200` records paying her, and `OWING` lists every
@@ -290,7 +297,7 @@ src/
     names.ts                — finds products/customers, "did you mean" on typos
     types.ts                — reply and handler types
     handlers/               — one file per command: sale, expense, stock, delivery,
-                              customer, price, credit (PAID/OWED), payables
+                              customer, price, credit (PAID/OWED), remind, payables
                               (OWE/PAID TO/OWING), close (CLOSE), undo,
                               report (REPORT/STATEMENT), summary
   reports/

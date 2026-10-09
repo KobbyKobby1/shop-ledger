@@ -314,6 +314,23 @@ export function parsePriceList(
   return { product: product.join(' '), prices };
 }
 
+/**
+ * A phone number in the international digits-only form WhatsApp links need.
+ * Local Ghana numbers ("055 123 4567", "0551234567") get 233 in place of the 0;
+ * numbers already international ("+233 55...", "23355...") are kept.
+ * Returns null if it doesn't look like a phone number.
+ * ponytail: assumes Ghana (233) for local numbers; take the country from the shop's own number if shops elsewhere sign up.
+ */
+export function internationalPhone(input: string): string | null {
+  const digits = input.replace(/[\s\-().]/g, '').replace(/^\+/, '');
+  if (!/^\d+$/.test(digits)) return null;
+  const full = /^0\d{9}$/.test(digits) ? `233${digits.slice(1)}` : digits;
+  return full.length >= 10 && full.length <= 15 ? full : null;
+}
+
+/** A link that opens WhatsApp to `phone` with `text` already typed in, ready to send. */
+export const whatsappLink = (phone: string, text: string) => `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+
 /** Edit distance between two strings (insert/delete/replace one character = 1). */
 function editDistance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);

@@ -13,6 +13,7 @@ import { handlePrice } from './handlers/price';
 import { handlePaid, handleOwed } from './handlers/credit';
 import { handleOwe, handlePaidTo, handleOwing } from './handlers/payables';
 import { handleClose } from './handlers/close';
+import { handleRemind } from './handlers/remind';
 import { CommandHandler, Reply, ReplyOption } from './types';
 
 const HANDLERS: Record<string, CommandHandler> = {
@@ -32,6 +33,7 @@ const HANDLERS: Record<string, CommandHandler> = {
   PAIDTO: handlePaidTo,
   OWING: handleOwing,
   CLOSE: handleClose,
+  REMIND: handleRemind,
   EDIT: handleEdit,
 };
 
@@ -100,6 +102,7 @@ const ALIASES: Record<string, string> = {
   DEBTS: 'OWED',
   DEBTORS: 'OWED',
   CREDITORS: 'OWING',
+  CHASE: 'REMIND',
   FIX: 'EDIT',
   STATEMENTS: 'STATEMENT',
   SUMMARIES: 'SUMMARY',
@@ -130,7 +133,7 @@ SALE <qty> <product> | <customer> | <payment>
 PRICE <product> <price> [more prices] (PRICE alone lists them)
 On credit: SALE <amount> | <product> | <customer> | CREDIT
 PAID <customer> <amount>
-OWED (who owes you) or OWED <customer>
+OWED (who owes you); REMIND <customer> (chase a debt)
 OWE <supplier> <amount> | <what> (you bought on credit)
 PAID TO <supplier> <amount>; OWING (who you owe)
 CLOSE <cash counted> (end-of-day check)
