@@ -395,6 +395,69 @@ Any Node host works (Render, Railway, Fly.io):
 - Run `npm run migrate` once against the production database.
 - Point Meta's callback URL at the deployed `/webhook` URL instead of ngrok.
 
+## Trying everything yourself
+
+### Automatic checks
+
+`npm test` (no database needed) and `npx tsc --noEmit`. Run both before every commit.
+
+### The chat simulator: every command, no WhatsApp needed
+
+1. In `.env`: a `DATABASE_URL` you can mess up (a separate Neon/Supabase
+   database, or a local Postgres), `DEV_CHAT=on`, `PLAN_PRICE_GHS=50`, and
+   your Paystack **test** key.
+2. `npm run migrate`, then `npm run dev`.
+3. Open <http://localhost:3000/dev>. Type as the phone number at the top; change
+   it to be a different shop. Buttons are clickable, files download.
+
+Nothing is sent to WhatsApp while `DEV_CHAT=on`; payment alerts and reminders
+appear in the simulator chat instead. The buttons above the chat save waiting:
+**Age records 15 days** (overdue debts, broken promises, stale deliveries),
+**End trial**, **Silent 2 days** (the next alert goes as a template),
+**Delete this shop** (to try sign-up again). Never set `DEV_CHAT` on a server
+other people can reach.
+
+### Checklist
+
+Work down it once per release; each line is what to send and what should happen.
+
+| Area | Send / do | Expect |
+|---|---|---|
+| Sign-up | `hi`, then `sold 2 jollof`, then `Mama Akos Kitchen` | asks the name, refuses the command as a name, then welcome + trial + 3 buttons |
+| Prices | `PRICE jollof small 30, medium 40, large 50`, `PRICE kelewele 10` | prices listed with an example |
+| Stock | `STOCK ADD 20 jollof` | 20 in stock |
+| Sale | `sold 2 large jollof to Ama for 100 momo` | Sale #, stock 18, [Undo] [Receipt] [Today's report] |
+| Sale, no separators, new names | `sold 3 kelewele to Kwame credit` | Kwame now owes |
+| Size question | `sold 2 jollof` | a button per size |
+| Typos | `sold 1 jolof` | "Did you mean jollof?" |
+| Receipt | tap **Receipt** | one-page PDF |
+| Expense / bill | `e 80 gas`, `OWE Mama Ngozi 500 \| flour`, `PAID TO Mama Ngozi 200`, `OWING` | totals add up |
+| Debts | `PAID Kwame 10`, `OWED`, `PROMISE Kwame friday`, `REMIND Kwame 0551234567` | oldest first with age; reminder mentions the promise and a pay link |
+| Mistakes | `UNDO`, `EDIT 95 \| gas` | record gone from reports and stock back; `EXPORT ALL` still lists it as undone |
+| Deliveries | `DELIVERY \| Esi \| Osu \| 0241234567 \| 40`, tap **Mark delivered** | pending count changes |
+| Cash check | `CLOSE`, then `CLOSE 500` | should-have vs counted, short/over |
+| Exceptions | **Age records 15 days**, then `X` and `REPORT` | NEEDS ATTENTION at the top |
+| Reports | `REPORT MENU`, `REPORT LAST MONTH`, `STATEMENT`, `EXPORT`, `EXPORT ALL` | text report, PDF statement, CSV files |
+| Auto summaries | `SUMMARY DAILY ON 9pm`, `SUMMARY` | listed as on |
+| Payout | `PAYOUT MTN 0551234567` (Paystack test mode accepts test numbers) | name check, [Yes, pay me here] |
+| Payment link | `LINK 2 large jollof`, open the link, pay with Paystack's test MoMo or card (4084 0840 8408 4081, CVV 408, any future date, PIN 0000, OTP 123456) | slip with fee; after paying: PAID receipt page, "✅ … paid" in the simulator with [Send receipt], sale + stock recorded |
+| Debt link | the link inside `REMIND Kwame` | paying it clears Kwame in `OWED` |
+| Shop page | `SHOP`, open it, pick items, add a delivery note, pay | "🛒 New order!" with the note; one sale per item |
+| Plan | `PLAN`, **End trial**, `sold 1 kelewele`, `REPORT`, `SUBSCRIBE`, pay the link | blocked write, reads still work, "paid until" after paying |
+| Templates | **Silent 2 days**, then pay another link | the alert shows as `(template payment_received)` if `WHATSAPP_PAYMENT_TEMPLATE` is set, plain text if not |
+| Web pages | `/`, `/s/<shop>`, `/p/<code>` on a phone (same Wi-Fi: `http://<your PC's IP>:3000`) and in dark mode | readable, buttons reachable, nothing cut off |
+
+Paystack's webhook can't reach `localhost`, but you don't need it to test: the
+payment is confirmed when the browser comes back from Paystack. To test the
+webhook too, run `ngrok http 3000`, put the ngrok URL in `PUBLIC_URL` and in
+Paystack's dashboard webhook setting.
+
+### On real WhatsApp
+
+With `DEV_CHAT` off and Meta set up (setup step 2), message the bot from your
+phone and repeat the checklist. Meta's test number can message up to 5
+numbers you add in the developer console, enough for you and a few sellers.
+
 ## Tests
 
 ```bash
@@ -413,6 +476,7 @@ src/
   server.ts                 — Express app entry point; starts the scheduler
   web/
     landing.ts              — the home page: what it does, pricing, Start on WhatsApp
+    devchat.ts              — the chat simulator at /dev (DEV_CHAT=on, your computer only)
   billing/
     plan.ts                 — trial / paid / expired, price locking, what stays open when expired
   db/

@@ -1,6 +1,6 @@
 import { db } from '../db/pool';
 import type { Reply } from '../commands/types';
-import { sendTemplate, sendWhatsAppMessage, whatsappConfigured } from './client';
+import { devMode, sendTemplate, sendWhatsAppMessage, whatsappConfigured } from './client';
 
 /**
  * The message templates the bot uses to reach owners outside WhatsApp's 24h
@@ -63,7 +63,7 @@ export async function notifyOwner(
   );
   const t = TEMPLATES[template.kind];
   const name = process.env[t.env];
-  if (rows[0]?.recent || !name || !whatsappConfigured()) {
+  if (rows[0]?.recent || !name || (!whatsappConfigured() && !devMode())) {
     if (!rows[0]?.recent && !name && whatsappConfigured()) console.warn(`${t.env} not set — sending as plain text (24h window only).`);
     return sendWhatsAppMessage(phone, message);
   }

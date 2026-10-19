@@ -5,6 +5,7 @@ import { startSummaryScheduler } from './reports/scheduler';
 import { paymentsRouter } from './payments/routes';
 import { shopRouter } from './payments/shop';
 import { landingPage } from './web/landing';
+import { devChatRouter } from './web/devchat';
 
 dotenv.config();
 
@@ -32,6 +33,13 @@ app.use(shopRouter);
 // The public home page: what it is, pricing, and a Start button into WhatsApp.
 app.get('/', (_req, res) => res.send(landingPage()));
 app.get('/favicon.ico', (_req, res) => res.sendStatus(204));
+
+// The chat simulator (/dev), for testing on your own computer only: anyone
+// who can open it can type as any shop. Off unless DEV_CHAT=on.
+if (process.env.DEV_CHAT === 'on') {
+  app.use(devChatRouter);
+  console.warn('⚠️  DEV_CHAT is on: chat simulator at /dev, and NOTHING is sent to WhatsApp. Never use this on a public server.');
+}
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 app.listen(PORT, () => {

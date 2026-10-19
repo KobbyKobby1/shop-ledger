@@ -62,6 +62,18 @@ export function messageContent(reply: Reply): object {
   };
 }
 
+/**
+ * Simulator mode (DEV_CHAT=on, see src/web/devchat.ts): nothing goes to
+ * WhatsApp. Every outgoing message lands here and shows in the browser chat.
+ */
+export const devMode = () => process.env.DEV_CHAT === 'on';
+export const devOutbox: { id: number; to: string; reply: Reply }[] = [];
+let devSeq = 0;
+function toDevOutbox(to: string, reply: Reply) {
+  devOutbox.push({ id: ++devSeq, to, reply });
+  if (devOutbox.length > 200) devOutbox.shift();
+}
+
 const GRAPH = () => `https://graph.facebook.com/${WHATSAPP_API_VERSION}/${WHATSAPP_PHONE_NUMBER_ID}`;
 const configured = () => Boolean(WHATSAPP_TOKEN && WHATSAPP_PHONE_NUMBER_ID);
 
@@ -102,6 +114,7 @@ async function uploadMedia(data: Buffer, filename: string, mimeType: string): Pr
 export async function sendWhatsAppMessage(to: string, reply: string | Reply): Promise<void> {
   const r: Reply = typeof reply === 'string' ? { text: reply } : reply;
 
+  if (devMode()) return toDevOutbox(to, r);
   if (!configured()) {
     console.error('WhatsApp credentials missing — logging message instead of sending:');
     const options = r.options?.map((o) => `[${o.title}]`).join(' ');
@@ -131,6 +144,10 @@ export async function sendWhatsAppMessage(to: string, reply: string | Reply): Pr
  * quick-reply button sends back when tapped (a command, e.g. REPORT).
  */
 export async function sendTemplate(to: string, name: string, params: string[], button?: string): Promise<boolean> {
+  if (devMode()) {
+    toDevOutbox(to, { text: `(template ${name}) ${params.join(' | ')}`, options: button ? [{ id: button, title: 'Template button' }] : undefined });
+    return true;
+  }
   return post(to, {
     type: 'template',
     template: {
