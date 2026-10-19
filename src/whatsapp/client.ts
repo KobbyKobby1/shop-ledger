@@ -12,9 +12,20 @@ const {
 } = process.env;
 
 /**
- * Builds the message payload for a reply: plain text, reply buttons (up to 3
- * options) or a list menu (4-10). Interactive bodies are capped at 1024 chars
- * by WhatsApp, so longer replies fall back to plain text without options.
+ * The message payloads for a reply. Interactive bodies are capped at 1024
+ * chars by WhatsApp, so a longer reply with options goes as two messages: the
+ * text, then a short "What next?" carrying the buttons, so they're never lost.
+ */
+export function messagesFor(reply: Reply): object[] {
+  if (reply.options?.length && reply.text.length > 1024) {
+    return [messageContent({ text: reply.text }), messageContent({ text: 'What next?', options: reply.options })];
+  }
+  return [messageContent(reply)];
+}
+
+/**
+ * Builds one message payload: plain text, reply buttons (up to 3 options) or a
+ * list menu (4-10). Use messagesFor, which splits replies too long for buttons.
  */
 export function messageContent(reply: Reply): object {
   const { text, options } = reply;
@@ -103,9 +114,9 @@ export async function sendWhatsAppMessage(to: string, reply: string | Reply): Pr
     return;
   }
 
-  await post(to, messageContent(r));
+  for (const payload of messagesFor(r)) await post(to, payload);
   if (r.document) {
-    const id = await uploadMedia(r.document.data, r.document.filename, 'application/pdf');
+    const id = await uploadMedia(r.document.data, r.document.filename, r.document.mimeType ?? 'application/pdf');
     const sent =
       id !== null &&
       (await post(to, { type: 'document', document: { id, filename: r.document.filename, caption: r.document.caption } }));
@@ -114,28 +125,24 @@ export async function sendWhatsAppMessage(to: string, reply: string | Reply): Pr
 }
 
 /**
- * Starts a conversation the owner didn't start (automatic summaries). Meta only
- * allows this with an approved message template, set in WHATSAPP_SUMMARY_TEMPLATE
- * (see README). Its {{1}} is filled with `label` and its quick-reply button sends
- * `buttonCommand` back when tapped, so the full report arrives as a normal reply.
- * Without a template configured, falls back to plain text, which Meta only
- * delivers within 24 hours of the owner's last message.
+ * Sends an approved message template: the only way Meta lets the bot start a
+ * conversation, or reach an owner more than 24 hours after their last message.
+ * `params` fill the body's {{1}}, {{2}}...; `button` is the payload its first
+ * quick-reply button sends back when tapped (a command, e.g. REPORT).
  */
-export async function sendSummaryNotice(to: string, label: string, buttonCommand: string, fallback: Reply): Promise<void> {
-  const template = process.env.WHATSAPP_SUMMARY_TEMPLATE;
-  if (!configured() || !template) {
-    if (configured()) console.warn('WHATSAPP_SUMMARY_TEMPLATE not set — sending summary as plain text (24h window only).');
-    return sendWhatsAppMessage(to, fallback);
-  }
-  await post(to, {
+export async function sendTemplate(to: string, name: string, params: string[], button?: string): Promise<boolean> {
+  return post(to, {
     type: 'template',
     template: {
-      name: template,
-      language: { code: process.env.WHATSAPP_SUMMARY_TEMPLATE_LANG ?? 'en' },
+      name,
+      language: { code: process.env.WHATSAPP_TEMPLATE_LANG ?? process.env.WHATSAPP_SUMMARY_TEMPLATE_LANG ?? 'en' },
       components: [
-        { type: 'body', parameters: [{ type: 'text', text: label }] },
-        { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: buttonCommand }] },
+        // Meta rejects template values with newlines, tabs or long runs of spaces.
+        { type: 'body', parameters: params.map((text) => ({ type: 'text', text: text.replace(/\s+/g, ' ').trim().slice(0, 900) })) },
+        ...(button ? [{ type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: button }] }] : []),
       ],
     },
   });
 }
+
+export const whatsappConfigured = configured;

@@ -2,8 +2,10 @@ import crypto from 'crypto';
 import { db, withTransaction } from '../db/pool';
 import { adjustStock } from '../db/products';
 import { getBalance } from '../db/credit';
+import { clearPromise } from '../db/promises';
 import { closestMatch, formatGHS, internationalPhone } from '../commands/parser';
-import { sendWhatsAppMessage } from '../whatsapp/client';
+import { notifyOwner } from '../whatsapp/notify';
+import { formatDate } from '../billing/plan';
 import { channelName, serviceFee, VerifiedTransaction } from './paystack';
 
 /** The public address payment pages are served from (an ngrok URL in development). */
@@ -14,7 +16,7 @@ export interface PaymentLink {
   id: string;
   code: string;
   business_id: number;
-  kind: 'sale' | 'debt';
+  kind: 'sale' | 'debt' | 'cart' | 'subscription';
   product_id: number | null;
   product_name: string | null;
   quantity: string | null;
@@ -24,7 +26,22 @@ export interface PaymentLink {
   fee: string; // the service fee, paid by the customer on top
   status: 'open' | 'paid';
   paystack_reference: string | null;
+  note: string | null; // storefront orders: where to deliver
 }
+
+/** One line of a storefront order. */
+export interface CartItem {
+  productId: number | null;
+  productName: string;
+  label: string | null;
+  quantity: number;
+  unitPrice: number;
+}
+
+/** "2 × jollof (large)" */
+export const itemText = (i: Pick<CartItem, 'productName' | 'label' | 'quantity'>) =>
+  `${i.quantity !== 1 ? `${i.quantity} × ` : ''}${i.productName}${i.label ? ` (${i.label})` : ''}`;
+
 
 // 10 characters from 62 = about 8e17 possibilities: links can't be guessed.
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -41,6 +58,50 @@ export async function createSaleLink(
     [code, businessId, item.productId, item.productName, item.quantity, item.label, item.amount, serviceFee(item.amount)]
   );
   return code;
+}
+
+/** A storefront order: several items, paid in one go. Prices come from the shop's list, never the page. */
+export async function createCartLink(businessId: number, items: CartItem[], note: string | null): Promise<string> {
+  const code = newCode();
+  const amount = Math.round(items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0) * 100) / 100;
+  const { rows } = await db.query<{ id: string }>(
+    `INSERT INTO payment_links (code, business_id, kind, amount, fee, note) VALUES ($1, $2, 'cart', $3, $4, $5) RETURNING id`,
+    [code, businessId, amount, serviceFee(amount), note]
+  );
+  for (const i of items) {
+    await db.query(
+      `INSERT INTO payment_link_items (link_id, product_id, product_name, price_label, quantity, unit_price) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [rows[0].id, i.productId, i.productName, i.label, i.quantity, i.unitPrice]
+    );
+  }
+  return code;
+}
+
+/** A month of the seller's own plan. The money is the platform's: no split, no fee. Reuses a recent open one. */
+export async function subscriptionLink(businessId: number, price: number): Promise<string> {
+  const { rows } = await db.query<{ code: string }>(
+    `SELECT code FROM payment_links WHERE business_id = $1 AND kind = 'subscription' AND status = 'open' AND amount = $2
+     AND created_at > now() - interval '7 days' ORDER BY id DESC LIMIT 1`,
+    [businessId, price]
+  );
+  if (rows[0]) return rows[0].code;
+  const code = newCode();
+  await db.query(`INSERT INTO payment_links (code, business_id, kind, amount, fee) VALUES ($1, $2, 'subscription', $3, 0)`, [code, businessId, price]);
+  return code;
+}
+
+export async function linkItems(linkId: string): Promise<CartItem[]> {
+  const { rows } = await db.query<{ product_id: string | null; product_name: string; price_label: string | null; quantity: string; unit_price: string }>(
+    'SELECT product_id, product_name, price_label, quantity, unit_price FROM payment_link_items WHERE link_id = $1 ORDER BY id',
+    [linkId]
+  );
+  return rows.map((r) => ({
+    productId: r.product_id === null ? null : Number(r.product_id),
+    productName: r.product_name,
+    label: r.price_label,
+    quantity: parseFloat(r.quantity),
+    unitPrice: parseFloat(r.unit_price),
+  }));
 }
 
 /** A link for what a customer owes right now; reuses their open debt link if the amount hasn't changed. */
@@ -67,12 +128,16 @@ export async function findLink(code: string): Promise<
       customer_name: string | null;
       customer_phone: string | null;
       payer_name: string | null;
+      payer_phone: string | null;
+      payer_email: string | null;
       paid_at: Date | null;
+      owner_phone: string;
     })
   | null
 > {
   const { rows } = await db.query(
-    `SELECT l.*, b.name AS business_name, b.paystack_subaccount AS subaccount, c.name AS customer_name, c.phone AS customer_phone
+    `SELECT l.*, b.name AS business_name, b.paystack_subaccount AS subaccount, b.owner_whatsapp_number AS owner_phone,
+            c.name AS customer_name, c.phone AS customer_phone
      FROM payment_links l JOIN businesses b ON b.id = l.business_id LEFT JOIN customers c ON c.id = l.customer_id
      WHERE l.code = $1`,
     [code]
@@ -115,7 +180,30 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
       return { outcome: 'rejected' as const };
     }
 
-    // A debt link already knows its customer; a sale link saves whoever paid.
+    const ownerOf = async () =>
+      (await db.query<{ phone: string }>('SELECT owner_whatsapp_number AS phone FROM businesses WHERE id = $1', [link.business_id])).rows[0].phone;
+
+    // The seller paying for their own plan: a month from whichever is later,
+    // now or the end of what they already have (unused trial days aren't lost).
+    if (link.kind === 'subscription') {
+      const { rows: plan } = await db.query<{ paid_until: Date }>(
+        `UPDATE businesses
+         SET paid_until = GREATEST(now(), trial_ends_at, COALESCE(paid_until, now())) + interval '1 month',
+             plan_price = COALESCE(plan_price, $2)
+         WHERE id = $1 RETURNING paid_until`,
+        [link.business_id, link.amount]
+      );
+      await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now() WHERE id = $1`, [link.id]);
+      const until = formatDate(plan[0].paid_until);
+      return {
+        outcome: 'recorded' as const,
+        ownerPhone: await ownerOf(),
+        note: `✅ Thank you! Your Shop Ledger plan is paid until ${until}.`,
+        template: { kind: 'plan' as const, params: [`paid until ${until}`] },
+      };
+    }
+
+    // A debt link already knows its customer; a sale or order saves whoever paid.
     const payer = link.customer_id
       ? { id: link.customer_id, name: link.payer_name }
       : await upsertPayer(link.business_id, link.payer_name, link.payer_phone, link.payer_email);
@@ -125,8 +213,34 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
     const method = channelName(tx.channel);
     const amount = parseFloat(link.amount);
     let note: string;
+    let what: string;
 
-    if (link.kind === 'sale') {
+    if (link.kind === 'cart') {
+      // A storefront order: one sale per item, all for this customer.
+      const items = await linkItems(link.id);
+      const ids: string[] = [];
+      for (const i of items) {
+        if (i.productId) await adjustStock(i.productId, -i.quantity);
+        const { rows: sale } = await db.query<{ id: string }>(
+          `INSERT INTO sales (business_id, customer_id, product_id, product_name_raw, amount, quantity, payment_method, price_label, raw_message)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+          [link.business_id, customerId, i.productId, i.productName, Math.round(i.quantity * i.unitPrice * 100) / 100, i.quantity, method, i.label, `PAYLINK ${link.code} ${tx.reference}`]
+        );
+        ids.push(sale[0].id);
+      }
+      await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now(), sale_id = $2 WHERE id = $1`, [link.id, ids[0]]);
+      what = items.map(itemText).join(', ');
+      note = [
+        `🛒 New order! ${who} paid ${formatGHS(amount)} (${method})`,
+        what,
+        `Call them: +${internationalPhone(link.payer_phone) ?? link.payer_phone}`,
+        link.note ? `Deliver to: ${link.note}` : null,
+        `Sale${ids.length > 1 ? 's' : ''} ${ids.map((id) => `#${id}`).join(', ')} recorded and stock updated.`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+      if (link.note) what += `, deliver to ${link.note}`;
+    } else if (link.kind === 'sale') {
       const quantity = parseFloat(link.quantity ?? '1');
       if (link.product_id) await adjustStock(link.product_id, -quantity);
       const { rows: sale } = await db.query<{ id: string }>(
@@ -135,7 +249,7 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
         [link.business_id, customerId, link.product_id, link.product_name, amount, quantity, method, link.price_label, `PAYLINK ${link.code} ${tx.reference}`]
       );
       await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now(), sale_id = $2 WHERE id = $1`, [link.id, sale[0].id]);
-      const what = `${quantity !== 1 ? `${quantity} ` : ''}${link.product_name}${link.price_label ? ` (${link.price_label})` : ''}`;
+      what = `${quantity !== 1 ? `${quantity} ` : ''}${link.product_name}${link.price_label ? ` (${link.price_label})` : ''}`;
       note = `✅ ${who} paid ${formatGHS(amount)} for ${what} (${method}).\nSale #${sale[0].id} recorded and stock updated. Their number is saved.`;
     } else {
       const { rows: payment } = await db.query<{ id: string }>(
@@ -144,18 +258,23 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
       );
       await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now(), credit_payment_id = $2 WHERE id = $1`, [link.id, payment[0].id]);
       const left = await getBalance(link.business_id, customerId);
+      if (left <= 0) await clearPromise(customerId);
+      what = 'what they owe';
       note = `✅ ${who} paid ${formatGHS(amount)} of what they owe (${method}).\nPayment #${payment[0].id} recorded. ${left > 0 ? `Still owes ${formatGHS(left)}.` : 'All paid up.'}`;
     }
 
-    const { rows: owner } = await db.query<{ phone: string }>('SELECT owner_whatsapp_number AS phone FROM businesses WHERE id = $1', [link.business_id]);
-    return { outcome: 'recorded' as const, ownerPhone: owner[0].phone, note };
+    return {
+      outcome: 'recorded' as const,
+      ownerPhone: await ownerOf(),
+      note,
+      template: { kind: 'payment' as const, params: [link.payer_name, formatGHS(amount), what] },
+    };
   });
 
-  // Tell the vendor after the records are safely saved.
-  // ponytail: plain text only reaches owners who messaged the bot in the last 24h;
-  // a "payment received" template (like the summary one) is needed for the rest.
+  // Tell the vendor after the records are safely saved: a plain message inside
+  // WhatsApp's 24h window, the approved template outside it.
   if (result.outcome === 'recorded') {
-    await sendWhatsAppMessage(result.ownerPhone!, result.note!).catch((err) => console.error('Payment notice failed:', err));
+    await notifyOwner(result.ownerPhone!, { text: result.note! }, result.template!).catch((err) => console.error('Payment notice failed:', err));
   }
   return result.outcome;
 }

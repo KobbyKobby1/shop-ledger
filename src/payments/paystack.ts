@@ -23,13 +23,14 @@ async function call<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: obje
  * Split payment: the customer pays `totalGhs`; `feeGhs` of it goes to the
  * platform's own account and the rest straight to the vendor's subaccount.
  * Paystack's processing charge comes out of the platform's share ("account"
- * bears it), so the vendor receives their full price.
+ * bears it), so the vendor receives their full price. Without a subaccount
+ * (a seller paying for their plan) it all goes to the platform.
  */
 export function initializeTransaction(params: {
   email: string;
   totalGhs: number;
   feeGhs: number;
-  subaccount: string;
+  subaccount: string | null;
   reference: string;
   callbackUrl: string;
   metadata: Record<string, unknown>;
@@ -41,9 +42,9 @@ export function initializeTransaction(params: {
     reference: params.reference,
     callback_url: params.callbackUrl,
     metadata: params.metadata,
-    subaccount: params.subaccount,
-    transaction_charge: Math.round(params.feeGhs * 100),
-    bearer: 'account',
+    ...(params.subaccount
+      ? { subaccount: params.subaccount, transaction_charge: Math.round(params.feeGhs * 100), bearer: 'account' }
+      : {}),
   });
 }
 

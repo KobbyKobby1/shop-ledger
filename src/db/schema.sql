@@ -196,8 +196,58 @@ CREATE TABLE IF NOT EXISTS summary_schedules (
 );
 
 -- WhatsApp message IDs already handled, so Meta's retries don't double-record.
--- ponytail: grows forever; prune rows older than a few days if it ever matters.
+-- Rows older than 7 days are pruned daily (reports/scheduler.ts).
 CREATE TABLE IF NOT EXISTS processed_messages (
   wamid        TEXT PRIMARY KEY,
   received_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Promises to pay (PROMISE Kwame friday): one current promise per customer,
+-- cleared once they're paid up. A past date with money still owed shows as a
+-- broken promise in EXCEPTIONS.
+CREATE TABLE IF NOT EXISTS payment_promises (
+  id            BIGSERIAL PRIMARY KEY,
+  business_id   BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  customer_id   BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  promised_for  DATE NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (customer_id)
+);
+
+-- Multi-step chats (the shop's name during sign-up), keyed by phone.
+CREATE TABLE IF NOT EXISTS conversation_state (
+  phone       TEXT PRIMARY KEY,
+  kind        TEXT NOT NULL,
+  ref_id      TEXT,
+  expires_at  TIMESTAMPTZ NOT NULL
+);
+
+-- Billing: a 14-day trial from sign-up (existing shops get 14 days from this
+-- migration), then paid month by month via SUBSCRIBE. plan_price is locked at
+-- the first payment, so founding sellers keep their price when it goes up.
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ NOT NULL DEFAULT now() + interval '14 days';
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS paid_until TIMESTAMPTZ;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS plan_price NUMERIC(12,2);
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS plan_reminded_for DATE;
+-- When the owner last messaged the bot: within 24h Meta allows free-form
+-- messages; after that, alerts must go as approved templates.
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS last_message_at TIMESTAMPTZ;
+-- The storefront address: <PUBLIC_URL>/s/<slug>.
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS slug TEXT UNIQUE;
+
+-- Link kinds: a vendor's single item (sale), a debt, a storefront order
+-- (cart, items in payment_link_items) and a plan payment (subscription).
+DO $$ BEGIN
+  ALTER TABLE payment_links DROP CONSTRAINT IF EXISTS payment_links_kind_check;
+  ALTER TABLE payment_links ADD CONSTRAINT payment_links_kind_check CHECK (kind IN ('sale', 'debt', 'cart', 'subscription'));
+END $$;
+ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS note TEXT; -- storefront: delivery address / note
+CREATE TABLE IF NOT EXISTS payment_link_items (
+  id            BIGSERIAL PRIMARY KEY,
+  link_id       BIGINT NOT NULL REFERENCES payment_links(id) ON DELETE CASCADE,
+  product_id    BIGINT REFERENCES products(id) ON DELETE SET NULL,
+  product_name  TEXT NOT NULL,
+  price_label   TEXT,
+  quantity      NUMERIC(12,2) NOT NULL,
+  unit_price    NUMERIC(12,2) NOT NULL
 );

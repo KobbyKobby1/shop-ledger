@@ -1,7 +1,8 @@
 import { db } from '../../db/pool';
 import { getBalance, listDebtors } from '../../db/credit';
 import { formatGHS, internationalPhone, whatsappLink } from '../parser';
-import { TIMEZONE } from '../dates';
+import { TIMEZONE, dayFromIso, formatShortDay } from '../dates';
+import { getPromise } from '../../db/promises';
 import { resolveCustomer } from '../names';
 import { CommandHandler, Reply } from '../types';
 import { debtLink, linkUrl } from '../../payments/links';
@@ -68,9 +69,11 @@ export const handleRemind: CommandHandler = async (business, rest, rawMessage) =
     ? ` (latest: ${last.product}${last.quantity && parseFloat(last.quantity) !== 1 ? ` x${parseFloat(last.quantity)}` : ''} on ${DATE.format(last.created_at)})`
     : '';
 
+  const promised = await getPromise(customer.id);
   const message =
     `Hello ${customer.name}, this is ${business.name}. ` +
     `A friendly reminder that ${formatGHS(balance)} is still outstanding${lastItem}. ` +
+    (promised ? `You said you'd pay by ${formatShortDay(dayFromIso(promised))}. ` : '') +
     (paystackConfigured()
       ? `You can pay by MoMo or card here: ${linkUrl(await debtLink(business.id, customer.id, balance))} Thank you! 🙏`
       : `Please let us know when you can pay. Thank you! 🙏`);

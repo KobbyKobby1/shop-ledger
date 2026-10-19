@@ -1,0 +1,124 @@
+import express, { Request, Response, Router } from 'express';
+import { db } from '../db/pool';
+import { Business } from '../db/businesses';
+import { isLocked } from '../billing/plan';
+import { paystackConfigured } from './paystack';
+import { CartItem, createCartLink, publicUrl } from './links';
+import { messagePage, shopPage, ShopItem } from './pages';
+
+// The storefront: <PUBLIC_URL>/s/<slug>, the seller's own page to share in
+// their WhatsApp status, Instagram bio or ads. Customers pick quantities, see
+// the slip with the service fee, pay, and each item records itself as a sale.
+
+export const shopUrl = (slug: string) => `${publicUrl()}/s/${slug}`;
+
+/** "Mama Akos Kitchen" -> "mama-akos-kitchen" (only letters, digits, dashes). */
+export const slugify = (name: string) =>
+  name
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40) || 'shop';
+
+/** The seller's shop address, made on first use: their name, or name-2, name-3... if taken. */
+export async function ensureSlug(business: Pick<Business, 'id' | 'name' | 'slug'>): Promise<string> {
+  if (business.slug) return business.slug;
+  const base = slugify(business.name);
+  for (let n = 1; ; n++) {
+    const slug = n === 1 ? base : `${base}-${n}`;
+    const { rowCount } = await db.query(
+      `UPDATE businesses SET slug = $2 WHERE id = $1 AND slug IS NULL AND NOT EXISTS (SELECT 1 FROM businesses WHERE slug = $2)`,
+      [business.id, slug]
+    );
+    if (rowCount) return slug;
+    const { rows } = await db.query<{ slug: string | null }>('SELECT slug FROM businesses WHERE id = $1', [business.id]);
+    if (rows[0]?.slug) return rows[0].slug; // set meanwhile
+  }
+}
+
+/** Everything the shop sells, one entry per price. Sold out = stock is tracked and none left. */
+export async function shopItems(businessId: number): Promise<(ShopItem & { productId: number })[]> {
+  const { rows } = await db.query<{ id: string; product_id: string; name: string; label: string | null; price: string; sold_out: boolean }>(
+    `SELECT pp.id, p.id AS product_id, p.name, pp.label, pp.price,
+            (p.stock_quantity <= 0 AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id)) AS sold_out
+     FROM product_prices pp JOIN products p ON p.id = pp.product_id
+     WHERE p.business_id = $1
+     ORDER BY lower(p.name), pp.price`,
+    [businessId]
+  );
+  return rows.map((r) => ({
+    key: `q${r.id}`,
+    productId: Number(r.product_id),
+    name: r.name,
+    label: r.label,
+    price: parseFloat(r.price),
+    soldOut: r.sold_out,
+  }));
+}
+
+/** Why a shop can't take orders right now, or null when it can. */
+export function closedReason(b: Business): string | null {
+  if (!paystackConfigured() || !b.paystack_subaccount) return 'This shop isn’t taking online orders yet.';
+  if (isLocked(b)) return 'This shop isn’t taking online orders right now.';
+  return null;
+}
+
+/** The quantities a customer picked: { q12: 2 }, whole numbers 1-99 only. */
+export function readQuantities(body: Record<string, unknown>): Record<string, number> {
+  const picked: Record<string, number> = {};
+  for (const [key, value] of Object.entries(body ?? {})) {
+    if (!/^q\d+$/.test(key)) continue;
+    const q = Number(String(value).trim());
+    if (Number.isInteger(q) && q >= 1 && q <= 99) picked[key] = q;
+  }
+  return picked;
+}
+
+export const shopRouter = Router();
+shopRouter.use('/s', express.urlencoded({ extended: false, limit: '10kb' }));
+
+const safe = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) => {
+  fn(req, res).catch((err) => {
+    console.error(`Shop page ${req.method} ${req.path} failed:`, err);
+    if (!res.headersSent) res.status(500).send(messagePage('Something went wrong', 'Please try again in a minute.'));
+  });
+};
+
+async function findShop(slug: string): Promise<Business | null> {
+  const { rows } = await db.query<Business>('SELECT * FROM businesses WHERE slug = $1', [slug.toLowerCase()]);
+  return rows[0] ?? null;
+}
+
+const notFound = (res: Response) => res.status(404).send(messagePage('Shop not found', 'Check the link with the seller.'));
+
+shopRouter.get('/s/:slug', safe(async (req, res) => {
+  const shop = await findShop(req.params.slug);
+  if (!shop) return notFound(res);
+  const closed = closedReason(shop);
+  if (closed) return res.send(messagePage(shop.name, `${closed} Contact the seller directly for now.`));
+  res.send(shopPage({ shop: shop.name, slug: shop.slug!, items: await shopItems(shop.id) }));
+}));
+
+/** The order: priced from the shop's own list, then on to the payment slip. */
+shopRouter.post('/s/:slug', safe(async (req, res) => {
+  const shop = await findShop(req.params.slug);
+  if (!shop) return notFound(res);
+  const closed = closedReason(shop);
+  if (closed) return res.send(messagePage(shop.name, `${closed} Contact the seller directly for now.`));
+
+  const items = await shopItems(shop.id);
+  const picked = readQuantities(req.body);
+  const note = String(req.body?.note ?? '').trim().replace(/\s+/g, ' ').slice(0, 200) || null;
+  const order: CartItem[] = items
+    .filter((i) => picked[i.key] && !i.soldOut)
+    .map((i) => ({ productId: i.productId, productName: i.name, label: i.label, quantity: picked[i.key], unitPrice: i.price }));
+  if (!order.length) {
+    return res
+      .status(400)
+      .send(shopPage({ shop: shop.name, slug: shop.slug!, items, quantities: picked, note: note ?? undefined, error: 'Pick at least one thing to order.' }));
+  }
+  const code = await createCartLink(shop.id, order, note);
+  res.redirect(303, `/p/${code}`);
+}));

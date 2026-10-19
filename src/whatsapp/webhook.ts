@@ -4,6 +4,7 @@ import { sendWhatsAppMessage } from './client';
 import { isValidSignature } from './signature';
 import { handleIncomingMessage } from '../commands/router';
 import { pool } from '../db/pool';
+import { touchOwner } from './notify';
 
 dotenv.config();
 
@@ -90,6 +91,8 @@ async function processMessage(message: IncomingMessage) {
   if (rowCount === 0) return;
 
   const from = message.from; // e.g. "233551234567"
+  // Opens WhatsApp's 24h window: alerts can go as normal messages until it closes.
+  await touchOwner(from);
   const text =
     message.text?.body ??
     message.interactive?.button_reply?.id ??
@@ -99,7 +102,7 @@ async function processMessage(message: IncomingMessage) {
   if (!text) {
     await sendWhatsAppMessage(
       from,
-      "I can only read text messages right now — try one of: SALE, EXPENSE, STOCK, DELIVERY, CUSTOMER, REPORT"
+      'I can read text messages for now. Send HELP to see what I understand.'
     );
     return;
   }

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import assert from 'assert';
 import { isValidPaystackSignature, channelName, serviceFee } from '../src/payments/paystack';
-import { escapeHtml, payPage, receiptPage } from '../src/payments/pages';
+import { escapeHtml, payPage, receiptPage, shopPage } from '../src/payments/pages';
 
 // Paystack webhooks: HMAC-SHA512 of the raw body with the secret key.
 const key = 'sk_test_example';
@@ -31,5 +31,25 @@ assert.ok(receipt.includes('PAID') && receipt.includes('GHS 103.00'), 'receipt i
 assert.equal(serviceFee(100), 3);
 assert.equal(serviceFee(10), 0.5);
 assert.equal(serviceFee(33.33), 1);
+
+// A plan payment has no fee: the slip shows just the total.
+const plan = payPage({ code: 'p1', bill: { shop: 'Shop Ledger', lines: [{ what: 'Shop Ledger plan, 1 month', amount: 50 }], subtotal: 50, fee: 0 } });
+assert.ok(!plan.includes('Service fee') && plan.includes('Pay GHS 50.00'), 'no fee lines when the fee is 0');
+// A storefront order shows where to deliver.
+const order = payPage({ code: 'c1', bill: { ...bill, note: 'East Legon <near Shell>' } });
+assert.ok(order.includes('Deliver to: East Legon &lt;near Shell&gt;'), 'delivery note shown, escaped');
+
+// The shop page: escaped names, a stepper per price, sold-out rows without one.
+const shop = shopPage({
+  shop: 'Ama <Kitchen>',
+  slug: 'ama-kitchen',
+  items: [
+    { key: 'q1', name: 'jollof', label: 'large', price: 50, soldOut: false },
+    { key: 'q2', name: '<img>', label: null, price: 10, soldOut: true },
+  ],
+});
+assert.ok(!shop.includes('<Kitchen>') && !shop.includes('<img>'), 'shop page escapes names');
+assert.ok(shop.includes('name="q1"') && !shop.includes('name="q2"'), 'sold-out items cannot be ordered');
+assert.ok(shop.includes('action="/s/ama-kitchen"'));
 
 console.log('ok - payments (webhook signature, page escaping)');

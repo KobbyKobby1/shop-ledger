@@ -16,7 +16,7 @@ export interface Reply {
   text: string;
   options?: ReplyOption[];
   /** A file sent right after the text, e.g. a statement PDF. */
-  document?: { filename: string; data: Buffer; caption?: string };
+  document?: { filename: string; data: Buffer; caption?: string; mimeType?: string };
 }
 
 export interface HandlerContext {

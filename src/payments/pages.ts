@@ -1,7 +1,8 @@
 // The customer-facing payment pages. Designed as a market chit: the breakdown
 // sits on a paper slip with a torn edge, and a paid link comes back as the same
 // slip with an ink "Paid" stamp. Plain HTML + CSS, no scripts or web fonts, so
-// it loads fast on a budget phone and on slow data. Every value that came from
+// it loads fast on a budget phone and on slow data (the shop page adds a few
+// lines of script for the running total; it works without them). Every value that came from
 // a vendor or customer is escaped before it goes into the page.
 
 export const escapeHtml = (s: string) =>
@@ -106,6 +107,39 @@ const layout = (title: string, body: string) => `<!doctype html>
   .notice { background: var(--paper); border-radius: 0.5rem; padding: 1.25rem; }
   .notice h1 { font-size: 1.25rem; margin: 0 0 0.375rem; }
   .notice p { margin: 0; color: var(--ink-soft); }
+  .deliver { margin-top: 0.75rem; color: var(--ink-soft); font-size: 0.9375rem; overflow-wrap: anywhere; }
+
+  /* The shop page: one row per price, a quantity stepper on each. */
+  .menu { list-style: none; margin: 0; padding: 0; }
+  .item { display: flex; align-items: center; gap: 0.75rem; padding: 0.875rem 0; }
+  .item + .item { border-top: 1px dashed var(--rule); }
+  .item .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .item .name b { display: block; font-weight: 600; }
+  .item .name span { color: var(--ink-soft); font-size: 0.9375rem; }
+  .item.out { opacity: 0.55; }
+  .step { display: flex; align-items: center; border: 1px solid var(--rule); border-radius: 0.5rem; overflow: hidden; flex: none; }
+  .step button {
+    width: 2.75rem; height: 2.75rem; margin: 0; padding: 0; border-radius: 0; font-size: 1.25rem; font-weight: 600;
+    background: transparent; color: var(--ink);
+  }
+  .step input {
+    width: 2.5rem; height: 2.75rem; padding: 0; border: 0; border-radius: 0; text-align: center; font-weight: 700;
+    -moz-appearance: textfield; appearance: textfield;
+  }
+  .step input::-webkit-inner-spin-button, .step input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .soldout { flex: none; font-size: 0.875rem; color: var(--ink-soft); }
+  textarea {
+    width: 100%; padding: 0.75rem 0.875rem; font: inherit; color: var(--ink); resize: vertical; min-height: 4.5rem;
+    background: var(--paper); border: 1px solid var(--rule); border-radius: 0.5rem;
+  }
+  textarea:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  .bar {
+    position: sticky; bottom: 0; margin: 1.5rem -1rem 0; padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+    background: var(--ground);
+  }
+  .bar button { margin-top: 0; }
+  .bar button[disabled] { opacity: 0.5; cursor: not-allowed; }
+  .hint { margin: 0.5rem 0 0; text-align: center; color: var(--ink-soft); font-size: 0.8125rem; }
 </style></head><body><main>${body}</main></body></html>`;
 
 /** What the customer is paying for, as the slip shows it. */
@@ -115,6 +149,8 @@ export interface Bill {
   lines: { what: string; each?: string; amount: number }[];
   subtotal: number; // goes to the shop
   fee: number; // service fee
+  note?: string; // storefront orders: where to deliver
+  heading?: string; // under the shop name; default "Payment request"
 }
 
 const slip = (b: Bill, stamp = false) => {
@@ -127,9 +163,10 @@ const slip = (b: Bill, stamp = false) => {
     .join('');
   return `<section class="slip${stamp ? ' paid' : ''}" aria-label="${stamp ? 'What you paid for' : 'What you’re paying for'}">${stamp ? '<span class="stamp">PAID</span>' : ''}
     ${items}
+    ${b.note ? `<div class="deliver">Deliver to: ${v(b.note)}</div>` : ''}
     <hr class="tear">
-    <div class="line sub"><span class="what">Goes to ${v(b.shop)}</span><span class="amt">${money(b.subtotal)}</span></div>
-    <div class="line sub"><span class="what">Service fee</span><span class="amt">${money(b.fee)}</span></div>
+    ${b.fee > 0 ? `<div class="line sub"><span class="what">Goes to ${v(b.shop)}</span><span class="amt">${money(b.subtotal)}</span></div>
+    <div class="line sub"><span class="what">Service fee</span><span class="amt">${money(b.fee)}</span></div>` : ''}
     <div class="line total"><span class="what">Total</span><span class="amt">${money(b.subtotal + b.fee)}</span></div>
   </section>`;
 };
@@ -145,7 +182,7 @@ export function payPage(p: {
   const v = (s?: string) => escapeHtml(s ?? '');
   const total = p.bill.subtotal + p.bill.fee;
   return layout(`Pay ${p.bill.shop}`, `
-  <header class="shop"><h1>${v(p.bill.shop)}</h1><p>Payment request</p></header>
+  <header class="shop"><h1>${v(p.bill.shop)}</h1><p>${v(p.bill.heading ?? 'Payment request')}</p></header>
   ${slip(p.bill)}
   <form method="post" action="/p/${v(p.code)}" novalidate>
     <h2>Your details</h2>
@@ -181,4 +218,71 @@ export function receiptPage(p: { bill: Bill; payer: string | null; paidAt: Date 
 
 export function messagePage(heading: string, text: string): string {
   return layout(heading, `<section class="notice"><h1>${escapeHtml(heading)}</h1><p>${escapeHtml(text)}</p></section>`);
+}
+
+/** One thing on the shop page: a product at one of its prices. */
+export interface ShopItem {
+  key: string; // form field name, "q<price id>"
+  name: string;
+  label: string | null;
+  price: number;
+  soldOut: boolean;
+}
+
+/**
+ * The seller's shop page: everything they sell at each price, a quantity on
+ * each row, a running total, then Continue to the payment slip. Prices are
+ * shown for the customer's benefit only; the server prices the order itself.
+ */
+export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; quantities?: Record<string, number>; note?: string; error?: string }): string {
+  const v = escapeHtml;
+  const rows = p.items
+    .map((i) => {
+      const q = p.quantities?.[i.key] ?? 0;
+      const label = `${i.name}${i.label ? `, ${i.label}` : ''}`;
+      return `<li class="item${i.soldOut ? ' out' : ''}">
+      <div class="name"><b>${v(i.name)}</b><span>${i.label ? `${v(i.label)} · ` : ''}${money(i.price)}</span></div>
+      ${
+        i.soldOut
+          ? '<span class="soldout">Sold out</span>'
+          : `<div class="step"><button type="button" data-d="-1" aria-label="One less ${v(label)}">−</button><input name="${v(i.key)}" type="number" inputmode="numeric" min="0" max="99" value="${q}" data-price="${i.price}" aria-label="How many ${v(label)}"><button type="button" data-d="1" aria-label="One more ${v(label)}">+</button></div>`
+      }
+    </li>`;
+    })
+    .join('');
+  const body = p.items.length
+    ? `<form method="post" action="/s/${v(p.slug)}" novalidate>
+    <section class="slip" aria-label="Menu"><ul class="menu">${rows}</ul></section>
+    <label for="note">Delivery address or note <span class="opt">(optional)</span></label>
+    <textarea id="note" name="note" maxlength="200" placeholder="e.g. East Legon, near the Shell station">${v(p.note ?? '')}</textarea>
+    ${p.error ? `<p class="error" role="alert">${v(p.error)}</p>` : ''}
+    <div class="bar"><button type="submit" id="go">Continue</button><p class="hint">You'll see the full price before paying.</p></div>
+  </form>
+  <script>
+  (function () {
+    var form = document.querySelector('form'), go = document.getElementById('go');
+    var money = function (n) { return 'GHS ' + n.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    function total() {
+      var sum = 0, count = 0;
+      form.querySelectorAll('input[data-price]').forEach(function (el) {
+        var q = Math.max(0, Math.min(99, parseInt(el.value, 10) || 0));
+        sum += q * parseFloat(el.dataset.price); count += q;
+      });
+      go.textContent = count ? 'Continue · ' + money(Math.round(sum * 100) / 100) : 'Pick something to order';
+      go.disabled = !count;
+    }
+    form.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-d]'); if (!b) return;
+      var el = b.parentNode.querySelector('input');
+      el.value = Math.max(0, Math.min(99, (parseInt(el.value, 10) || 0) + parseInt(b.dataset.d, 10)));
+      total();
+    });
+    form.addEventListener('input', total);
+    total();
+  })();
+  </script>`
+    : `<section class="notice"><p>Nothing on sale here right now. Check back soon.</p></section>`;
+  return layout(`${p.shop}`, `
+  <header class="shop"><h1>${v(p.shop)}</h1><p>Order and pay with Mobile Money or card</p></header>
+  ${body}`);
 }

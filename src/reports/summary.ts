@@ -1,6 +1,7 @@
 import { db } from '../db/pool';
 import { totalOwed, totalOwing } from '../db/credit';
-import { DayRange, TIMEZONE, addDays, isoDay, formatRange } from '../commands/dates';
+import { DayRange, TIMEZONE, addDays, isoDay, formatRange, today } from '../commands/dates';
+import { attentionBlock, getExceptions } from './exceptions';
 import { formatGHS } from '../commands/parser';
 
 /** SQL condition: `column` falls within the range's days ($2 = first day, $3 = day after the last). */
@@ -26,12 +27,15 @@ export interface Summary {
   owedNow: number;
   owingNow: number;
   pendingDeliveries: number;
+  /** What needs attention now; only for ranges ending today (it's about now, not the past). */
+  exceptions: string[] | null;
 }
 
 export async function getSummary(businessId: number, range: DayRange): Promise<Summary> {
   const params = rangeParams(businessId, range);
   const singleDay = isoDay(range.from) === isoDay(range.to);
-  const [sales, expenses, repayments, payouts, top, deliveries, pending, owedNow, owingNow, close] = await Promise.all([
+  const endsToday = isoDay(range.to) === isoDay(today());
+  const [sales, expenses, repayments, payouts, top, deliveries, pending, owedNow, owingNow, close, exceptions] = await Promise.all([
     db.query<{ total: string; count: string; credit: string; customers: string }>(
       `SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count,
               COALESCE(SUM(amount) FILTER (WHERE lower(payment_method) = 'credit'), 0) AS credit,
@@ -76,6 +80,7 @@ export async function getSummary(businessId: number, range: DayRange): Promise<S
           [businessId, isoDay(range.from)]
         )
       : null,
+    endsToday ? getExceptions(businessId) : null,
   ]);
 
   return {
@@ -96,6 +101,7 @@ export async function getSummary(businessId: number, range: DayRange): Promise<S
     owedNow,
     owingNow,
     pendingDeliveries: Number(pending.rows[0].count),
+    exceptions,
   };
 }
 
@@ -121,6 +127,8 @@ export function summaryText(businessName: string, range: DayRange, s: Summary): 
     `${businessName.toUpperCase()} — ${range.label.toUpperCase()}`,
     // The dates under the title, unless the label already is the dates (custom ranges).
     formatRange(range.from, range.to) === range.label ? null : formatRange(range.from, range.to),
+    s.exceptions ? `
+${attentionBlock(s.exceptions)}` : null,
     '',
     `Sales: ${formatGHS(s.sales)} (${s.salesCount})`,
     s.creditSales > 0 ? `  of which on credit: ${formatGHS(s.creditSales)}` : null,
@@ -138,7 +146,7 @@ export function summaryText(businessName: string, range: DayRange, s: Summary): 
     s.customers > 0 ? `Customers served: ${s.customers}` : null,
     s.deliveriesCompleted > 0 ? `Deliveries completed: ${s.deliveriesCompleted}` : null,
     '',
-    `Right now: ${owed}${owing} · ${s.pendingDeliveries} deliveries pending`,
+    `Right now: ${owed}${owing} · ${s.pendingDeliveries} ${s.pendingDeliveries === 1 ? 'delivery' : 'deliveries'} pending`,
   ]
     .filter((line) => line !== null)
     .join('\n');

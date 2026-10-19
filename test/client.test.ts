@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { messageContent } from '../src/whatsapp/client';
+import { messageContent, messagesFor } from '../src/whatsapp/client';
 import { afterRecord } from '../src/commands/types';
 
 // The router imports the DB pool, which needs a URL to construct (it never
@@ -19,6 +19,12 @@ for (const b of buttons.interactive.action.buttons) {
 
 const tooLong = messageContent({ text: 'x'.repeat(1025), options: [{ id: 'A', title: 'A' }] }) as any;
 assert.equal(tooLong.type, 'text', 'body over 1024 chars -> plain text fallback');
+// A long report with buttons: text first, then the buttons in a second message.
+const split = messagesFor({ text: 'x'.repeat(1500), options: [{ id: 'REPORT', title: 'Report' }] }) as any[];
+assert.equal(split.length, 2, 'long reply with options -> two messages');
+assert.equal(split[0].type, 'text');
+assert.equal(split[1].interactive.action.buttons[0].reply.id, 'REPORT', 'buttons survive in the second message');
+assert.equal((messagesFor({ text: 'short', options: [{ id: 'A', title: 'A' }] }) as any[]).length, 1, 'short reply -> one message');
 
 // The HELP menu must fit WhatsApp's list limits, or Meta rejects the whole message.
 assert.ok(HELP_TEXT.length <= 1024, `HELP text fits an interactive body (${HELP_TEXT.length} chars)`);

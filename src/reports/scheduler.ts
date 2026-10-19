@@ -1,6 +1,7 @@
 import { db } from '../db/pool';
-import { Period, isPeriodEnd, isoDay, periodRange, timeNow, today, formatRange } from '../commands/dates';
-import { sendSummaryNotice } from '../whatsapp/client';
+import { Period, addDays, isPeriodEnd, isoDay, periodRange, timeNow, today, formatRange } from '../commands/dates';
+import { notifyOwner } from '../whatsapp/notify';
+import { billingOn, formatDate } from '../billing/plan';
 import { getSummary, summaryText } from './summary';
 
 export const PERIOD_ORDER: Period[] = ['DAY', 'WEEK', 'MONTH', 'QUARTER', 'HALF', 'YEAR'];
@@ -46,8 +47,10 @@ export async function sendDueSummaries(now = new Date()): Promise<number> {
       // Explicit dates, so tapping the button tomorrow still shows this period.
       const command = `REPORT ${range.from.d}/${range.from.m}/${range.from.y} - ${range.to.d}/${range.to.m}/${range.to.y}`;
       const fullReport = summaryText(row.name, range, await getSummary(row.business_id, range));
-      await sendSummaryNotice(row.phone, `${PERIOD_LABELS[row.period].name.toLowerCase()} summary for ${dates}`, command, {
-        text: fullReport,
+      await notifyOwner(row.phone, { text: fullReport }, {
+        kind: 'summary',
+        params: [`${PERIOD_LABELS[row.period].name.toLowerCase()} summary for ${dates}`],
+        button: command,
       });
       sent++;
     } catch (err) {
@@ -57,9 +60,63 @@ export async function sendDueSummaries(now = new Date()): Promise<number> {
   return sent;
 }
 
-/** Checks for due summaries every minute while the server runs. */
+// Plan reminders go out from this time of day (Accra), 3 days before the plan
+// ends and on the day itself.
+const REMINDER_TIME = '10:00';
+const REMIND_DAYS_BEFORE = [3, 0];
+
+/** Sends "your plan ends on ..." reminders that are due. Each is claimed first so only one server sends it. */
+export async function sendPlanReminders(now = new Date()): Promise<number> {
+  if (!billingOn() || timeNow(now) < REMINDER_TIME) return 0;
+  const day = today(now);
+  const { rows } = await db.query<{ id: number; phone: string; ends: Date }>(
+    `SELECT id, owner_whatsapp_number AS phone, GREATEST(trial_ends_at, COALESCE(paid_until, trial_ends_at)) AS ends
+     FROM businesses
+     WHERE (plan_reminded_for IS NULL OR plan_reminded_for < $1::date)
+       AND GREATEST(trial_ends_at, COALESCE(paid_until, trial_ends_at)) BETWEEN $2 AND $2::timestamptz + interval '4 days'`,
+    [isoDay(day), now]
+  );
+  let sent = 0;
+  for (const b of rows) {
+    const endsOn = isoDay(today(new Date(b.ends)));
+    if (!REMIND_DAYS_BEFORE.some((n) => isoDay(addDays(day, n)) === endsOn)) continue;
+    try {
+      const { rowCount } = await db.query(
+        `UPDATE businesses SET plan_reminded_for = $2 WHERE id = $1 AND (plan_reminded_for IS NULL OR plan_reminded_for < $2)`,
+        [b.id, isoDay(day)]
+      );
+      if (rowCount === 0) continue;
+      const when = endsOn === isoDay(day) ? 'today' : `on ${formatDate(new Date(b.ends))}`;
+      await notifyOwner(
+        b.phone,
+        {
+          text: `Your Shop Ledger plan ends ${when}. Renew now to keep recording sales and taking payments. Your records stay yours either way.`,
+          options: [{ id: 'SUBSCRIBE', title: 'Renew my plan' }],
+        },
+        { kind: 'plan', params: [`ending ${when}`] }
+      );
+      sent++;
+    } catch (err) {
+      console.error(`Plan reminder for business ${b.id} failed:`, err);
+    }
+  }
+  return sent;
+}
+
+/** WhatsApp message ids are only needed while Meta might still retry: keep a week. */
+export async function pruneProcessedMessages(): Promise<void> {
+  await db.query(`DELETE FROM processed_messages WHERE received_at < now() - interval '7 days'`);
+}
+
+/** Checks for due summaries and plan reminders every minute, and prunes old message ids daily. */
 export function startSummaryScheduler(): NodeJS.Timeout {
-  const run = () => sendDueSummaries().catch((err) => console.error('Summary scheduler failed:', err));
+  const run = () => {
+    sendDueSummaries().catch((err) => console.error('Summary scheduler failed:', err));
+    sendPlanReminders().catch((err) => console.error('Plan reminders failed:', err));
+  };
+  const prune = () => pruneProcessedMessages().catch((err) => console.error('Pruning processed messages failed:', err));
   void run();
+  void prune();
+  setInterval(prune, 86_400_000);
   return setInterval(run, 60_000);
 }

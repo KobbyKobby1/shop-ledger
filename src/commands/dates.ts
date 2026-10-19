@@ -231,3 +231,36 @@ export function parseTime(text: string): string | null {
   }
   return h <= 23 && min <= 59 ? `${pad(h)}:${pad(min)}` : null;
 }
+
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const weekday = (x: Day) => new Date(toMs(x)).getUTCDay();
+
+/** "Fri 24 Oct" */
+export const formatShortDay = (x: Day) =>
+  `${WEEKDAYS[weekday(x)].slice(0, 1).toUpperCase()}${WEEKDAYS[weekday(x)].slice(1, 3)} ${x.d} ${MONTH_NAMES[x.m - 1]}`;
+
+/** Day from an ISO "2026-10-24" (or a pg DATE string). */
+export const dayFromIso = (iso: string): Day => {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return { y, m, d };
+};
+
+export const isBefore = (a: Day, b: Day) => compare(a, b) < 0;
+
+/**
+ * A day coming up, for promises: "friday" (the next one, or today if it is
+ * Friday), "tomorrow", "today", "next week" (7 days), "25/10", "25 oct".
+ * A date without a year that has already passed means next year's.
+ */
+export function parseFutureDay(text: string, on: Day): Day | null {
+  const typed = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (typed === 'next week') return addDays(on, 7);
+  const t = typed.replace(/^(on|by|next) /, '');
+  if (t === 'today') return on;
+  if (t === 'tomorrow' || t === 'tmrw' || t === 'tmr') return addDays(on, 1);
+  const w = WEEKDAYS.findIndex((name) => t.length >= 3 && name.startsWith(t.replace(/\.$/, '')));
+  if (w !== -1) return addDays(on, (w - weekday(on) + 7) % 7);
+  const span = parseSpan(t, on);
+  if (!span || compare(span.from, span.to) !== 0) return null;
+  return !span.yearGiven && compare(span.from, on) < 0 ? { ...span.from, y: span.from.y + 1 } : span.from;
+}

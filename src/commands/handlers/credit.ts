@@ -1,5 +1,6 @@
 import { db } from '../../db/pool';
-import { getBalance, listDebtors } from '../../db/credit';
+import { ageText, getBalance, listDebtorsWithAge } from '../../db/credit';
+import { clearPromise } from '../../db/promises';
 import { splitAmountFirst, parseAmount, formatGHS } from '../parser';
 import { resolveCustomer } from '../names';
 import { CommandHandler, afterRecord } from '../types';
@@ -37,6 +38,7 @@ export const handlePaid: CommandHandler = async (business, rest, rawMessage, ctx
   );
 
   const balance = await getBalance(business.id, customer.id);
+  if (balance <= 0) await clearPromise(customer.id);
   const text = [
     `Payment #${rows[0].id} recorded`,
     `${customer.name} paid ${formatGHS(amount)}`,
@@ -65,13 +67,14 @@ export const handleOwed: CommandHandler = async (business, rest, rawMessage) => 
     return balance > 0 ? `${customer.name} owes ${formatGHS(balance)}` : `${customer.name} owes nothing.`;
   }
 
-  const debtors = await listDebtors(business.id);
+  // Longest-waiting first: the oldest debts are the ones that go bad.
+  const debtors = await listDebtorsWithAge(business.id);
   if (debtors.length === 0) return 'Nobody owes you anything right now.';
 
   const total = debtors.reduce((sum, d) => sum + d.balance, 0);
   return [
-    'Customers who owe you:',
-    ...debtors.map((d) => `${d.name} - ${formatGHS(d.balance)}`),
+    'Customers who owe you (oldest debt first):',
+    ...debtors.map((d) => `${d.name} - ${formatGHS(d.balance)} · ${ageText(d.oldestUnpaidDays)}`),
     `Total: ${formatGHS(total)}`,
     '',
     'Send REMIND <name> for a ready-to-send reminder.',

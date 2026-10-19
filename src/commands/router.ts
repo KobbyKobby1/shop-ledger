@@ -1,5 +1,5 @@
 import { findBusinessByPhone, createBusiness, Business } from '../db/businesses';
-import { withTransaction } from '../db/pool';
+import { db, withTransaction } from '../db/pool';
 import { splitCommand } from './parser';
 import { handleSale } from './handlers/sale';
 import { handleExpense } from './handlers/expense';
@@ -16,6 +16,12 @@ import { handleClose } from './handlers/close';
 import { handleRemind } from './handlers/remind';
 import { handleLink } from './handlers/link';
 import { handlePayout } from './handlers/payout';
+import { handlePromise } from './handlers/promise';
+import { handleExceptions } from './handlers/exceptions';
+import { handlePlan, handleSubscribe } from './handlers/plan';
+import { handleShop } from './handlers/shop';
+import { ALLOWED_WHEN_EXPIRED, billingOn, formatDate, isLocked, planState, priceFor } from '../billing/plan';
+import { formatGHS } from './parser';
 import { CommandHandler, Reply, ReplyOption } from './types';
 
 const HANDLERS: Record<string, CommandHandler> = {
@@ -38,6 +44,11 @@ const HANDLERS: Record<string, CommandHandler> = {
   REMIND: handleRemind,
   LINK: handleLink,
   PAYOUT: handlePayout,
+  PROMISE: handlePromise,
+  EXCEPTIONS: handleExceptions,
+  PLAN: handlePlan,
+  SUBSCRIBE: handleSubscribe,
+  SHOP: handleShop,
   EDIT: handleEdit,
 };
 
@@ -109,6 +120,12 @@ const ALIASES: Record<string, string> = {
   CHASE: 'REMIND',
   PAYLINK: 'LINK',
   FIX: 'EDIT',
+  PROBLEMS: 'EXCEPTIONS',
+  X: 'EXCEPTIONS',
+  PROMISED: 'PROMISE',
+  RENEW: 'SUBSCRIBE',
+  STORE: 'SHOP',
+  STOREFRONT: 'SHOP',
   STATEMENTS: 'STATEMENT',
   SUMMARIES: 'SUMMARY',
   MENU: 'HELP',
@@ -121,15 +138,15 @@ const ALIASES: Record<string, string> = {
 // (SALE, EXPENSE...) reply with their format, so those rows double as how-tos.
 export const MENU: ReplyOption[] = [
   { id: 'REPORT', title: "Today's report" },
-  { id: 'REPORT MENU', title: 'Reports & statements' },
+  { id: 'EXCEPTIONS', title: 'Needs attention' },
   { id: 'OWED', title: 'Who owes me' },
+  { id: 'SALE', title: 'Record a sale' },
+  { id: 'EXPENSE', title: 'Add an expense' },
+  { id: 'REPORT MENU', title: 'Reports & statements' },
   { id: 'PRICE', title: 'My prices' },
+  { id: 'SHOP', title: 'My shop page' },
   { id: 'UNDO', title: 'Undo last record' },
-  { id: 'EDIT', title: 'How to fix a record' },
-  { id: 'SALE', title: 'How to record a sale' },
-  { id: 'EXPENSE', title: 'How to add an expense' },
-  { id: 'STOCK', title: 'How to update stock' },
-  { id: 'DELIVERY', title: 'How to add a delivery' },
+  { id: 'PLAN', title: 'My plan' },
 ];
 
 export const HELP_TEXT = `Shop Ledger: just type what happened, e.g.
@@ -137,20 +154,89 @@ sold 3 jollof to Kwame for 90 momo
 sold 2 jollof to Ama credit
 e 80 gas refill
 
-Prices: PRICE jollof 30 40 50 (PRICE lists them)
-Stock: STOCK ADD 20 jollof, STOCK REMOVE 2 jollof
-Owed to you: OWED, PAID Kwame 50, REMIND Kwame
-Get paid: LINK 2 jollof (set up first: PAYOUT MTN 0551234567)
-You owe: OWE Mama Ngozi 500 | flour, PAID TO Mama Ngozi 200, OWING
+Prices: PRICE jollof 30 40 50
+Stock: STOCK ADD 20 jollof
+Owed to you: OWED, PAID Kwame 50, REMIND Kwame, PROMISE Kwame friday
+You owe: OWE Mama Ngozi 500 | flour, PAID TO Mama Ngozi 200
+Get paid: PAYOUT MTN 0551234567, then LINK 2 jollof or SHOP (your shop page)
+Problems: EXCEPTIONS
 Deliveries: DELIVERY | Kwame | East Legon | 0551234567 | 40
-Customers: CUSTOMER ADD Ama 0551234567
 End of day: CLOSE 820 (cash you counted)
-Reports: REPORT, REPORT MONTH, REPORT 1/9 - 30/9
-Statement PDF: STATEMENT 1/9 - 30/9
-Auto summaries: SUMMARY
-Mistakes: UNDO, or EDIT with the right details`;
+Reports: REPORT, REPORT MONTH, STATEMENT 1/9 - 30/9, SUMMARY
+Mistakes: UNDO, or EDIT with the right details
+Your plan: PLAN`;
 
 const HELP: Reply = { text: HELP_TEXT, options: MENU };
+
+// Sign-up: the shop's name must not look like a command or a greeting.
+const COMMAND_WORDS = new Set([...Object.keys(HANDLERS), ...Object.keys(ALIASES), 'HELP', 'REGISTER']);
+const ONBOARDING_HOURS = 24;
+
+/** Why a shop name won't do, or null if it's fine. */
+export function shopNameProblem(name: string): string | null {
+  if (!name) return "What's your shop called? Just send the name, e.g. Mama Akos Kitchen";
+  if (name.length > 60) return 'That name is a bit long. Send a shorter one (60 letters at most).';
+  if (COMMAND_WORDS.has(splitCommand(name).command)) return "What's your shop called? Send just the name, e.g. Mama Akos Kitchen";
+  return null;
+}
+
+async function welcome(phone: string, name: string): Promise<Reply> {
+  const business = await createBusiness(phone, name);
+  await db.query('DELETE FROM conversation_state WHERE phone = $1', [phone]);
+  const price = priceFor(business);
+  const trial =
+    billingOn() && price !== null
+      ? `\nYour 14-day free trial has started (then ${formatGHS(price)} a month). Everything is included.\n`
+      : '';
+  return {
+    text: [
+      `Welcome, ${business.name}! 🎉 Your Shop Ledger is ready.`,
+      trial,
+      'Record your first sale the way you\'d tell a friend:',
+      'sold 2 jollof to Ama for 60 momo',
+      '',
+      "I'll remember the price, the customer and the stock. To take MoMo payments straight to your account, tap Get paid by MoMo.",
+    ].join('\n'),
+    options: [
+      { id: 'SALE', title: 'Record a sale' },
+      { id: 'PAYOUT', title: 'Get paid by MoMo' },
+      { id: 'HELP', title: 'All commands' },
+    ],
+  };
+}
+
+/**
+ * Someone the bot doesn't know yet. "REGISTER Shop Name" still works; any
+ * other first message starts a short chat that asks for the shop's name, and
+ * the next message is taken as the name.
+ */
+async function onboard(phone: string, text: string): Promise<string | Reply> {
+  const { command, rest } = splitCommand(text);
+  if (command === 'REGISTER' && rest) {
+    const problem = shopNameProblem(rest.trim());
+    return problem ? problem : welcome(phone, rest.trim());
+  }
+  const { rows } = await db.query(
+    `SELECT 1 FROM conversation_state WHERE phone = $1 AND kind = 'onboarding' AND expires_at > now()`,
+    [phone]
+  );
+  if (rows.length) {
+    const name = text.trim().replace(/^(it'?s|its|my shop is|the name is|name:?)\s+/i, '').replace(/[.!]+$/, '');
+    const problem = shopNameProblem(name);
+    return problem ?? welcome(phone, name);
+  }
+  await db.query(
+    `INSERT INTO conversation_state (phone, kind, expires_at) VALUES ($1, 'onboarding', now() + make_interval(hours => $2))
+     ON CONFLICT (phone) DO UPDATE SET kind = EXCLUDED.kind, ref_id = NULL, expires_at = EXCLUDED.expires_at`,
+    [phone, ONBOARDING_HOURS]
+  );
+  return [
+    'Welcome to Shop Ledger 👋',
+    'I keep your shop\'s records from WhatsApp: sales, debts, stock and MoMo payments, with reports whenever you ask.',
+    '',
+    "What's your shop called?",
+  ].join('\n');
+}
 
 /**
  * Entry point called by the webhook for every incoming text message (or
@@ -160,15 +246,7 @@ const HELP: Reply = { text: HELP_TEXT, options: MENU };
  */
 export async function handleIncomingMessage(from: string, text: string): Promise<string | Reply> {
   const business = await findBusinessByPhone(from);
-
-  if (!business) {
-    const { command, rest } = splitCommand(text);
-    if (command === 'REGISTER' && rest) {
-      const newBusiness = await createBusiness(from, rest);
-      return { ...HELP, text: `Welcome, ${newBusiness.name}! Your Shop Ledger account is set up.\n\n${HELP_TEXT}` };
-    }
-    return `Hi! To get started, tell me your business name like this:\nREGISTER My Shop Name`;
-  }
+  if (!business) return onboard(from, text);
 
   const { command: typed, rest } = splitCommand(text);
   const command = ALIASES[typed] ?? typed;
@@ -183,6 +261,14 @@ export async function handleIncomingMessage(from: string, text: string): Promise
   const handler = HANDLERS[command];
   if (!handler) {
     return { text: `I didn't recognize "${typed}". Pick from the menu, or send HELP for all commands.`, options: MENU };
+  }
+
+  // Plan lapsed: reading and exporting still work, recording new things waits for renewal.
+  if (isLocked(business) && !ALLOWED_WHEN_EXPIRED.has(command)) {
+    return {
+      text: `Your Shop Ledger plan ended on ${formatDate(planState(business).until)}, so that's paused for now. Renew to carry on recording and taking payments. Your records are safe: REPORT, STATEMENT and OWED still work.`,
+      options: [{ id: 'SUBSCRIBE', title: 'Renew my plan' }],
+    };
   }
 
   try {

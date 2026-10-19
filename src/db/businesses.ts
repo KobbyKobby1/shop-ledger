@@ -5,6 +5,11 @@ export interface Business {
   owner_whatsapp_number: string;
   name: string;
   created_at: Date;
+  trial_ends_at: Date;
+  paid_until: Date | null;
+  plan_price: string | null; // locked at the first payment
+  paystack_subaccount: string | null;
+  slug: string | null;
 }
 
 export async function findBusinessByPhone(phone: string): Promise<Business | null> {

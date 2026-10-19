@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { periodRange, isPeriodEnd, parsePeriod, parseDateRange, parseTime, formatRange, Day } from '../src/commands/dates';
+import { periodRange, isPeriodEnd, parsePeriod, parseDateRange, parseTime, formatRange, parseFutureDay, formatShortDay, Day } from '../src/commands/dates';
 
 const day = (y: number, m: number, d: number): Day => ({ y, m, d });
 const eq = (actual: unknown, expected: unknown, label: string) => assert.deepStrictEqual(actual, expected, label);
@@ -63,5 +63,17 @@ eq(parseTime('12am'), '00:00', '12am is midnight');
 eq(parseTime('2130'), '21:30', '2130');
 eq(parseTime('25:00'), null, 'invalid hour');
 eq(parseTime('13pm'), null, 'invalid 12h hour');
+
+// Promise days (PROMISE Kwame friday), from Fri 2 Oct 2026.
+eq(parseFutureDay('friday', fri), fri, 'today is Friday');
+eq(parseFutureDay('monday', fri), day(2026, 10, 5), 'next Monday');
+eq(parseFutureDay('on tue', fri), day(2026, 10, 6), '"on" + short weekday');
+eq(parseFutureDay('tomorrow', fri), day(2026, 10, 3), 'tomorrow');
+eq(parseFutureDay('next week', fri), day(2026, 10, 9), 'next week');
+eq(parseFutureDay('25/10', fri), day(2026, 10, 25), 'a date this year');
+eq(parseFutureDay('5/1', fri), day(2027, 1, 5), 'a past date without a year means next year');
+eq(parseFutureDay('25 oct', fri), day(2026, 10, 25), 'day + month name');
+eq(parseFutureDay('kwame', fri), null, 'not a day');
+eq(formatShortDay(day(2026, 10, 24)), 'Sat 24 Oct', 'short day');
 
 console.log('ok - dates, periods and ranges');

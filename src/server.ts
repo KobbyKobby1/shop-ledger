@@ -3,6 +3,8 @@ import dotenv from 'dotenv';
 import { webhookRouter } from './whatsapp/webhook';
 import { startSummaryScheduler } from './reports/scheduler';
 import { paymentsRouter } from './payments/routes';
+import { shopRouter } from './payments/shop';
+import { landingPage } from './web/landing';
 
 dotenv.config();
 
@@ -24,6 +26,12 @@ app.use('/webhook', webhookRouter);
 
 // Customer payment pages (/p/<code>) and Paystack's webhook (/paystack/webhook).
 app.use(paymentsRouter);
+// Sellers' shop pages (/s/<slug>).
+app.use(shopRouter);
+
+// The public home page: what it is, pricing, and a Start button into WhatsApp.
+app.get('/', (_req, res) => res.send(landingPage()));
+app.get('/favicon.ico', (_req, res) => res.sendStatus(204));
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 app.listen(PORT, () => {

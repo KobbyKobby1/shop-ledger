@@ -8,8 +8,9 @@ official WhatsApp Business Cloud API.
 ## How it works
 
 One WhatsApp Business number serves every shop owner who uses it. Each owner
-is identified by their own phone number — the first time they message the
-bot, they register their business name, and from then on every command they
+is identified by their own phone number. They find it through the home page
+(`/`), tap **Start free on WhatsApp**, and the bot asks for their shop's name;
+that's their account, with a 14-day free trial. From then on every message they
 send is recorded under their own account.
 
 ```text
@@ -27,7 +28,7 @@ Bot replies:  Sale #231 recorded
 
 | Command | Format | Example |
 |---|---|---|
-| Register (first message only) | `REGISTER <business name>` | `REGISTER Ama's Kitchen` |
+| Sign up (first message) | any message, then the shop's name; or `REGISTER <name>` | `hi` → `Ama's Kitchen` |
 | Sale | `SALE <amount> \| <product> \| <customer> \| <payment>` | `SALE 150 \| Fried Rice \| Ama \| MoMo` |
 | Sale by quantity | `SALE <qty> <product> \| <customer> \| <payment>` | `SALE 3 Fried Rice \| Ama \| MoMo` |
 | Sale with unit price | `SALE <qty>x<price> \| <product> \| ...` | `SALE 3x50 \| Fried Rice` |
@@ -40,8 +41,12 @@ Bot replies:  Sale #231 recorded
 | Credit repayment | `PAID <customer> <amount>` | `PAID Kwame 50` |
 | Who owes you | `OWED` or `OWED <customer>` | `OWED Kwame` |
 | Chase a debt | `REMIND <customer> [phone]` (or `REMIND` for a list) | `REMIND Kwame 0551234567` |
+| Promise to pay | `PROMISE <customer> <day>` | `PROMISE Kwame friday`, `PROMISE Kwame 25/10` |
+| What needs attention | `EXCEPTIONS` (or `X`, `PROBLEMS`) | `X` |
 | Payment link | `LINK <what's being sold>` | `LINK 2 jollof`, `LINK jollof for 60` |
 | Where link payments go | `PAYOUT <network or bank> <number>` | `PAYOUT MTN 0551234567` |
+| Your shop page | `SHOP` | `SHOP` |
+| Your plan / pay for it | `PLAN` / `SUBSCRIBE` (or `RENEW`) | `PLAN` |
 | Bought on credit (you owe a supplier) | `OWE <supplier> <amount> \| <what for>` | `OWE Mama Ngozi 500 \| shea butter` |
 | Paid a supplier | `PAID TO <supplier> <amount>` | `PAID TO Mama Ngozi 200` |
 | Who you owe | `OWING` or `OWING <supplier>` | `OWING` |
@@ -164,6 +169,66 @@ times it's reported; the amount paid must equal the vendor's price plus the fee.
 Setup: `PAYSTACK_SECRET_KEY`, `PUBLIC_URL` and the fee settings in `.env`, and
 in Paystack's dashboard set the webhook URL to `<PUBLIC_URL>/paystack/webhook`.
 
+### Shop page (storefront)
+
+`SHOP` gives the owner their own page, `<PUBLIC_URL>/s/mama-akos-kitchen`, to
+put in their WhatsApp status, Instagram bio or ads. It lists every product with
+a saved price, one row per size, with a quantity stepper; products whose stock
+is tracked and at zero show as *Sold out*. The customer picks quantities, adds
+a delivery address or note if they like, and taps **Continue**: that opens the
+same payment slip as a link, with every item, the service fee and the total.
+When Paystack confirms, each item is recorded as a sale for that customer,
+stock goes down, and the owner gets *🛒 New order!* with the items, the
+customer's number and the delivery address. Prices always come from the
+shop's own list on the server; quantities are whole numbers 1-99. The page
+needs `PAYOUT` set first, and closes while the owner's plan has lapsed.
+
+### What needs attention (exceptions)
+
+Every report that runs up to today (`REPORT`, `REPORT MONTH`, the automatic
+summaries) starts with a **NEEDS ATTENTION** block, at most 5 lines
+(`EXCEPTIONS` shows them all):
+
+- a customer who **promised to pay** (`PROMISE Kwame friday`) by a day that has
+  passed and still owes;
+- **credit older than 14 days** (repayments clear the oldest debts first, so
+  the age is that of the oldest purchase not yet covered);
+- a **cash count** (`CLOSE`) that was short or over in the last 7 days;
+- **deliveries** still pending after a day;
+- **supplier bills** unpaid for over 30 days.
+
+When there's nothing: *✅ Nothing needs attention*. `OWED` lists debts oldest
+first with their age (`Kwame - GHS 120.00 · 18 days`), and `REMIND` mentions
+the promised day. The thresholds are constants in `src/reports/exceptions.ts`.
+
+### Plans and billing
+
+- New shops get a **14-day free trial** with everything included. `PLAN` shows
+  the days left; `SUBSCRIBE` sends a payment link for one month
+  (`PLAN_PRICE_GHS`, GHS 50 to start). The payment goes to the platform's own
+  Paystack account (no split, no service fee). It adds a month from the later
+  of today or the end of what they have, so paying early loses nothing.
+- **A seller's first payment locks their price**, so founding sellers keep
+  GHS 50 when `PLAN_PRICE_GHS` goes up for new sellers. To end a founding price
+  after its year, update `plan_price` for that business by hand.
+- Reminders go out at 10:00 three days before the plan ends and on the day.
+- **When a plan lapses, nothing is deleted and reading never locks:** `REPORT`,
+  `STATEMENT`, `OWED`, `OWING`, `EXCEPTIONS`, `PLAN` and `SUBSCRIBE` keep
+  working; recording new things, links and the shop page wait for renewal.
+  Customers can still pay links that were already sent.
+- Leave `PLAN_PRICE_GHS` empty to switch billing off: no trial countdown and
+  nobody is ever locked out.
+- A one-off setup fee (loading a seller's products, prices and existing debts)
+  is handled by hand for now; there's no command for it.
+
+### Messages outside the 24-hour window
+
+WhatsApp lets the bot send normal messages only within 24 hours of the owner's
+last message. The bot remembers when each owner last wrote: inside the window,
+alerts (payment received, new order, summaries, plan reminders) go as normal
+messages with the full details; outside it, they go as one of three approved
+**templates** with a button that brings the details. See setup step 4.
+
 ### End-of-day cash check
 
 `CLOSE 820` compares what you counted (cash + MoMo) with what the records say
@@ -278,23 +343,32 @@ In Meta's dashboard → WhatsApp → Configuration:
 Message the test number from your phone with `REGISTER My Shop` and you
 should get a welcome reply within a couple of seconds.
 
-### 4. Automatic summaries: one-time WhatsApp template
+### 4. WhatsApp templates (one-time)
 
-WhatsApp only lets a business message someone first using an **approved
-message template**, and a template can't hold a full report. So a summary
-arrives as a short note with a button; tapping it opens the chat and the full
-report is sent as a normal reply. One template covers every period.
+To reach an owner who hasn't messaged the bot in the last 24 hours, Meta
+requires an **approved message template**. Shop Ledger uses three, all
+*Utility*, each with one quick-reply button:
 
-In Meta's WhatsApp Manager → Message templates → Create:
+| Name | Body | Button | Env var |
+|---|---|---|---|
+| `summary_ready` | Your {{1}} is ready. Tap below to see it. | View summary | `WHATSAPP_SUMMARY_TEMPLATE` |
+| `payment_received` | Payment received: {{1}} paid {{2}} for {{3}}. It is already recorded in your Shop Ledger. | Today's report | `WHATSAPP_PAYMENT_TEMPLATE` |
+| `plan_update` | Shop Ledger plan update: your plan is {{1}}. Tap below to see your plan or renew it. | My plan | `WHATSAPP_PLAN_TEMPLATE` |
 
-- **Category:** Utility · **Name:** `summary_ready` · **Language:** English
-- **Body:** `Your {{1}} is ready. Tap below to see it.`
-  (sample for {{1}}: `daily summary for 2 Oct 2026`)
-- **Button:** Quick reply, text `View summary`
+Submit all three at once (needs `WHATSAPP_TOKEN` and
+`WHATSAPP_BUSINESS_ACCOUNT_ID` in `.env`):
 
-Once approved (usually within a day), set
-`WHATSAPP_SUMMARY_TEMPLATE=summary_ready`. Until then summaries are sent as
-plain text, which only reaches owners who messaged the bot in the last 24 hours.
+```bash
+npm run templates
+```
+
+Approval usually takes minutes to a day (WhatsApp Manager → Message
+templates). Once approved, set each env var to the template's name. Until
+then those messages go as plain text, which only reaches owners who messaged
+the bot in the last 24 hours. The wording lives in `src/whatsapp/notify.ts`.
+
+Also set `WHATSAPP_BOT_NUMBER` (the bot's number, digits only) for the home
+page's **Start free on WhatsApp** button.
 
 ### 5. Deploy
 
@@ -311,27 +385,36 @@ Any Node host works (Render, Railway, Fly.io):
 npm test
 ```
 
-Runs the parsing, date/period, webhook signature, WhatsApp payload and PDF
-checks. None of them need a database.
+Runs the parsing, date/period, webhook signature, WhatsApp payload, PDF,
+payment page, debt aging and exceptions, billing and shop page checks. None of
+them need a database.
 
 ## Project structure
 
 ```text
 src/
-  server.ts                 — Express app entry point; starts the summary scheduler
+  server.ts                 — Express app entry point; starts the scheduler
+  web/
+    landing.ts              — the home page: what it does, pricing, Start on WhatsApp
+  billing/
+    plan.ts                 — trial / paid / expired, price locking, what stays open when expired
   db/
     schema.sql              — table definitions
     migrate.ts              — applies schema.sql to DATABASE_URL
     pool.ts                 — Postgres pool + one transaction per command
     businesses.ts           — business lookup/registration
     customers.ts, products.ts — lookups and create-if-new helpers
-    credit.ts               — what customers owe you and what you owe suppliers
+    credit.ts               — what customers owe you and what you owe suppliers, and for how long
+    promises.ts             — PROMISE dates
   payments/
     paystack.ts             — Paystack API calls and webhook signature check
-    links.ts                — payment links; records a confirmed payment exactly once
-    pages.ts, routes.ts     — the customer's payment page and the /paystack/webhook route
+    links.ts                — payment links (item, debt, shop order, plan); records a confirmed payment exactly once
+    pages.ts, routes.ts     — the payment slip, shop page and receipt; the /paystack/webhook route
+    shop.ts                 — the shop page routes (/s/<slug>)
   whatsapp/
     client.ts               — sends replies, buttons, documents and templates
+    notify.ts               — alerts to owners: normal message in the 24h window, template outside it
+    create-templates.ts     — npm run templates: submits the templates to Meta
     webhook.ts              — receives messages, verifies signatures, dedupes retries
     signature.ts            — checks the X-Hub-Signature-256 header
   commands/
@@ -343,11 +426,13 @@ src/
     handlers/               — one file per command: sale, expense, stock, delivery,
                               customer, price, credit (PAID/OWED), remind, payables
                               (OWE/PAID TO/OWING), close (CLOSE), undo,
-                              report (REPORT/STATEMENT), summary
+                              report (REPORT/STATEMENT), summary, promise,
+                              exceptions, plan (PLAN/SUBSCRIBE), shop
   reports/
     summary.ts              — report totals and transaction lists for any date range
+    exceptions.ts           — the NEEDS ATTENTION rules
     statement-pdf.ts        — the PDF statement
-    scheduler.ts            — sends automatic summaries when they're due
+    scheduler.ts            — automatic summaries, plan reminders, pruning old message ids
 test/                       — npm test
 ```
 
@@ -357,6 +442,9 @@ test/                       — npm test
   sales minus expenses.
 - **Staff access:** employees recording sales from their own numbers, with
   reports for the owner only.
-- **CSV export** alongside the PDF statement.
+- **CSV export** alongside the PDF statement, and a customer receipt PDF.
+- **Order lifecycle:** linking deliveries to sales, confirming manual MoMo
+  payments (paste the SMS), delivery proof photos.
+- **Audit trail:** UNDO and EDIT delete records today; soft delete would keep a trace.
 - **Natural language / voice notes** ("I sold 3 sobolo for 45 cedis") — worth
   adding once real usage shows what owners actually type.
