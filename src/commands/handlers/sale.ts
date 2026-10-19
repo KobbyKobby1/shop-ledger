@@ -196,10 +196,10 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
   const [{ rows: totals }, { rows: tracked }] = await Promise.all([
     db.query<{ total: string }>(
       `SELECT COALESCE(SUM(amount), 0) AS total FROM sales
-       WHERE business_id = $1 AND created_at::date = current_date`,
+       WHERE business_id = $1 AND voided_at IS NULL AND created_at::date = current_date`,
       [business.id]
     ),
-    db.query('SELECT 1 FROM stock_movements WHERE product_id = $1 LIMIT 1', [product.id]),
+    db.query('SELECT 1 FROM stock_movements WHERE product_id = $1 AND voided_at IS NULL LIMIT 1', [product.id]),
   ]);
   const owes = onCredit && customer ? await getBalance(business.id, customer.id) : null;
 
@@ -236,5 +236,7 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
   ]
     .filter(Boolean)
     .join('\n');
+  // WhatsApp allows 3 buttons: Undo, one extra, Today's report. Offer the receipt when the slot is free.
+  if (!extra.length) extra.push({ id: `RECEIPT ${saleId}`, title: 'Receipt' });
   return afterRecord(text, 'sale', saleId, extra);
 };

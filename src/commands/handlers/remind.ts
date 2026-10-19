@@ -60,7 +60,7 @@ export const handleRemind: CommandHandler = async (business, rest, rawMessage) =
   const { rows } = await db.query<{ product: string; quantity: string | null; created_at: Date }>(
     `SELECT COALESCE(p.name, s.product_name_raw) AS product, s.quantity, s.created_at
      FROM sales s LEFT JOIN products p ON p.id = s.product_id
-     WHERE s.customer_id = $1 AND lower(s.payment_method) = 'credit'
+     WHERE s.customer_id = $1 AND s.voided_at IS NULL AND lower(s.payment_method) = 'credit'
      ORDER BY s.created_at DESC LIMIT 1`,
     [customer.id]
   );

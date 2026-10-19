@@ -16,7 +16,7 @@ export async function knownSaleWords(
     db.query<{ name: string }>('SELECT name FROM products WHERE business_id = $1', [businessId]),
     db.query<{ name: string }>('SELECT name FROM customers WHERE business_id = $1', [businessId]),
     db.query<{ name: string }>(
-      'SELECT DISTINCT payment_method AS name FROM sales WHERE business_id = $1 AND payment_method IS NOT NULL',
+      'SELECT DISTINCT payment_method AS name FROM sales WHERE business_id = $1 AND voided_at IS NULL AND payment_method IS NOT NULL',
       [businessId]
     ),
     sizedProducts(businessId),

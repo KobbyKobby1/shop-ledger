@@ -40,7 +40,7 @@ export const isLocked = (b: Pick<Business, 'trial_ends_at' | 'paid_until'>, now 
  * Commands an expired seller can still use: reading and exporting their own
  * data is never locked, only recording new things.
  */
-export const ALLOWED_WHEN_EXPIRED = new Set(['HELP', 'REPORT', 'STATEMENT', 'EXPORT', 'OWED', 'OWING', 'EXCEPTIONS', 'PLAN', 'SUBSCRIBE', 'REGISTER']);
+export const ALLOWED_WHEN_EXPIRED = new Set(['HELP', 'REPORT', 'STATEMENT', 'EXPORT', 'OWED', 'OWING', 'EXCEPTIONS', 'RECEIPT', 'PLAN', 'SUBSCRIBE', 'REGISTER']);
 
 export const formatDate = (d: Date) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, day: 'numeric', month: 'short', year: 'numeric' }).format(d);

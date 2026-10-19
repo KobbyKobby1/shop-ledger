@@ -6,7 +6,8 @@ import { handleExpense } from './handlers/expense';
 import { handleStock } from './handlers/stock';
 import { handleDelivery } from './handlers/delivery';
 import { handleCustomer } from './handlers/customer';
-import { handleReport, handleStatement } from './handlers/report';
+import { handleReport, handleStatement, handleExport } from './handlers/report';
+import { handleReceipt } from './handlers/receipt';
 import { handleSummary } from './handlers/summary';
 import { handleUndo, findLatest, recordExists, undoById, KINDS, Kind, RecordRef } from './handlers/undo';
 import { handlePrice } from './handlers/price';
@@ -32,6 +33,8 @@ const HANDLERS: Record<string, CommandHandler> = {
   CUSTOMER: handleCustomer,
   REPORT: handleReport,
   STATEMENT: handleStatement,
+  EXPORT: handleExport,
+  RECEIPT: handleReceipt,
   SUMMARY: handleSummary,
   UNDO: handleUndo,
   PRICE: handlePrice,
@@ -72,7 +75,7 @@ const EDIT_TARGET = new RegExp(String.raw`^(${KINDS.join('|')})\b\s*(?:#(\d+)\b)
  * EDIT <kind> <details>       -> replaces your last record of that kind
  * EDIT <kind> #<id> <details> -> replaces that record, e.g. EDIT SALE #231 150 | Fried Rice
  * The details are whatever you'd send after the command (SALE, EXPENSE...).
- * The old record is removed only once the new details are valid, via the
+ * The old record is voided (kept, marked replaced) only once the new details are valid, via the
  * handler's beforeSave hook, so a typo in the fix never loses the original.
  * The router runs this in one transaction, so if saving the new record fails
  * after the old one was removed, the removal is rolled back too.
@@ -94,7 +97,7 @@ async function handleEdit(business: Business, rest: string, rawMessage: string):
   let removed: string | null = null;
   const reply = await HANDLERS[command](business, details, rawMessage, {
     beforeSave: async () => {
-      removed = await undoById(business.id, target);
+      removed = await undoById(business.id, target, 'edit');
     },
   });
   // Details invalid (or a "did you mean" question): the old record is untouched.
@@ -127,6 +130,8 @@ const ALIASES: Record<string, string> = {
   STORE: 'SHOP',
   STOREFRONT: 'SHOP',
   STATEMENTS: 'STATEMENT',
+  CSV: 'EXPORT',
+  RECEIPTS: 'RECEIPT',
   SUMMARIES: 'SUMMARY',
   MENU: 'HELP',
   HI: 'HELP',
@@ -162,7 +167,8 @@ Get paid: PAYOUT MTN 0551234567, then LINK 2 jollof or SHOP (your shop page)
 Problems: EXCEPTIONS
 Deliveries: DELIVERY | Kwame | East Legon | 0551234567 | 40
 End of day: CLOSE 820 (cash you counted)
-Reports: REPORT, REPORT MONTH, STATEMENT 1/9 - 30/9, SUMMARY
+Reports: REPORT, REPORT MONTH, STATEMENT 1/9 - 30/9, EXPORT (Excel), SUMMARY
+Receipt for a customer: RECEIPT 231
 Mistakes: UNDO, or EDIT with the right details
 Your plan: PLAN`;
 
@@ -266,7 +272,7 @@ export async function handleIncomingMessage(from: string, text: string): Promise
   // Plan lapsed: reading and exporting still work, recording new things waits for renewal.
   if (isLocked(business) && !ALLOWED_WHEN_EXPIRED.has(command)) {
     return {
-      text: `Your Shop Ledger plan ended on ${formatDate(planState(business).until)}, so that's paused for now. Renew to carry on recording and taking payments. Your records are safe: REPORT, STATEMENT and OWED still work.`,
+      text: `Your Shop Ledger plan ended on ${formatDate(planState(business).until)}, so that's paused for now. Renew to carry on recording and taking payments. Your records are safe: REPORT, STATEMENT, EXPORT and OWED still work.`,
       options: [{ id: 'SUBSCRIBE', title: 'Renew my plan' }],
     };
   }

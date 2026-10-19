@@ -42,7 +42,7 @@ export async function ensureSlug(business: Pick<Business, 'id' | 'name' | 'slug'
 export async function shopItems(businessId: number): Promise<(ShopItem & { productId: number })[]> {
   const { rows } = await db.query<{ id: string; product_id: string; name: string; label: string | null; price: string; sold_out: boolean }>(
     `SELECT pp.id, p.id AS product_id, p.name, pp.label, pp.price,
-            (p.stock_quantity <= 0 AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id)) AS sold_out
+            (p.stock_quantity <= 0 AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id AND m.voided_at IS NULL)) AS sold_out
      FROM product_prices pp JOIN products p ON p.id = pp.product_id
      WHERE p.business_id = $1
      ORDER BY lower(p.name), pp.price`,

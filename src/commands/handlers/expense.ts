@@ -27,7 +27,7 @@ export const handleExpense: CommandHandler = async (business, rest, rawMessage, 
   const { rows } = await db.query<{ total: string }>(
     `SELECT COALESCE(SUM(amount), 0) AS total
      FROM expenses
-     WHERE business_id = $1 AND created_at::date = current_date`,
+     WHERE business_id = $1 AND voided_at IS NULL AND created_at::date = current_date`,
     [business.id]
   );
   const todayTotal = parseFloat(rows[0].total);

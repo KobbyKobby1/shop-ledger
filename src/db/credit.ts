@@ -13,8 +13,8 @@ export function isCreditPayment(paymentMethod: string | undefined | null): boole
 const BALANCES_SQL = `
   SELECT c.id, c.name, (
     COALESCE((SELECT SUM(s.amount) FROM sales s
-              WHERE s.customer_id = c.id AND lower(trim(s.payment_method)) = 'credit'), 0)
-    - COALESCE((SELECT SUM(p.amount) FROM credit_payments p WHERE p.customer_id = c.id), 0)
+              WHERE s.customer_id = c.id AND s.voided_at IS NULL AND lower(trim(s.payment_method)) = 'credit'), 0)
+    - COALESCE((SELECT SUM(p.amount) FROM credit_payments p WHERE p.customer_id = c.id AND p.voided_at IS NULL), 0)
   ) AS balance
   FROM customers c
   WHERE c.business_id = $1`;
@@ -49,8 +49,8 @@ export async function listDebtors(businessId: number): Promise<{ name: string; b
 // purchases on credit (expenses with on_credit) minus payments made to them.
 const PAYABLES_SQL = `
   SELECT s.id, s.name, (
-    COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.supplier_id = s.id AND e.on_credit), 0)
-    - COALESCE((SELECT SUM(p.amount) FROM supplier_payments p WHERE p.supplier_id = s.id), 0)
+    COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.supplier_id = s.id AND e.on_credit AND e.voided_at IS NULL), 0)
+    - COALESCE((SELECT SUM(p.amount) FROM supplier_payments p WHERE p.supplier_id = s.id AND p.voided_at IS NULL), 0)
   ) AS balance
   FROM suppliers s
   WHERE s.business_id = $1`;
@@ -133,8 +133,8 @@ export const listDebtorsWithAge = (businessId: number, now = new Date()) =>
   aged(
     BALANCES_SQL,
     `SELECT customer_id AS who, created_at AS at, amount FROM sales
-     WHERE business_id = $1 AND customer_id IS NOT NULL AND lower(trim(payment_method)) = 'credit'`,
-    `SELECT customer_id AS who, SUM(amount) AS total FROM credit_payments WHERE business_id = $1 GROUP BY 1`,
+     WHERE business_id = $1 AND voided_at IS NULL AND customer_id IS NOT NULL AND lower(trim(payment_method)) = 'credit'`,
+    `SELECT customer_id AS who, SUM(amount) AS total FROM credit_payments WHERE business_id = $1 AND voided_at IS NULL GROUP BY 1`,
     businessId,
     now
   );
@@ -143,8 +143,8 @@ export const listDebtorsWithAge = (businessId: number, now = new Date()) =>
 export const listCreditorsWithAge = (businessId: number, now = new Date()) =>
   aged(
     PAYABLES_SQL,
-    `SELECT supplier_id AS who, created_at AS at, amount FROM expenses WHERE business_id = $1 AND on_credit AND supplier_id IS NOT NULL`,
-    `SELECT supplier_id AS who, SUM(amount) AS total FROM supplier_payments WHERE business_id = $1 GROUP BY 1`,
+    `SELECT supplier_id AS who, created_at AS at, amount FROM expenses WHERE business_id = $1 AND voided_at IS NULL AND on_credit AND supplier_id IS NOT NULL`,
+    `SELECT supplier_id AS who, SUM(amount) AS total FROM supplier_payments WHERE business_id = $1 AND voided_at IS NULL GROUP BY 1`,
     businessId,
     now
   );

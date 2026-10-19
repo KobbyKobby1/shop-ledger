@@ -25,12 +25,13 @@ const TABLES: Record<Kind, string> = {
 const KIND_FILTER: Partial<Record<Kind, string>> = { expense: 'AND NOT on_credit', bill: 'AND on_credit' };
 
 /**
- * UNDO              -> deletes the most recent sale, expense, bill, stock change,
+ * UNDO              -> removes the most recent sale, expense, bill, stock change,
  *                      delivery, or payment (from a customer or to a supplier)
- * UNDO <kind> <id>  -> deletes that exact record (what the Undo button sends,
+ * UNDO <kind> <id>  -> removes that exact record (what the Undo button sends,
  *                      so tapping it on an old message can't hit a newer record)
- * Reverses the record's effect on stock, in one transaction so a record is
- * never removed without its stock being restored.
+ * "Removed" = marked void (voided_at), never deleted, so there's a trace; every
+ * read ignores void records. Reverses the record's effect on stock, in one
+ * transaction so a record is never voided without its stock being restored.
  */
 export const handleUndo: CommandHandler = async (business, rest) => {
   let target: RecordRef | null = null;
@@ -56,12 +57,12 @@ export const handleUndo: CommandHandler = async (business, rest) => {
 export async function findLatest(businessId: number, kind?: Kind): Promise<RecordRef | null> {
   const { rows } = await db.query<RecordRef>(
     `SELECT kind, id FROM (
-       SELECT 'sale' AS kind, id, created_at FROM sales WHERE business_id = $1
-       UNION ALL SELECT CASE WHEN on_credit THEN 'bill' ELSE 'expense' END, id, created_at FROM expenses WHERE business_id = $1
-       UNION ALL SELECT 'stock', id, created_at FROM stock_movements WHERE business_id = $1
-       UNION ALL SELECT 'delivery', id, created_at FROM deliveries WHERE business_id = $1
-       UNION ALL SELECT 'payment', id, created_at FROM credit_payments WHERE business_id = $1
-       UNION ALL SELECT 'payout', id, created_at FROM supplier_payments WHERE business_id = $1
+       SELECT 'sale' AS kind, id, created_at FROM sales WHERE business_id = $1 AND voided_at IS NULL
+       UNION ALL SELECT CASE WHEN on_credit THEN 'bill' ELSE 'expense' END, id, created_at FROM expenses WHERE business_id = $1 AND voided_at IS NULL
+       UNION ALL SELECT 'stock', id, created_at FROM stock_movements WHERE business_id = $1 AND voided_at IS NULL
+       UNION ALL SELECT 'delivery', id, created_at FROM deliveries WHERE business_id = $1 AND voided_at IS NULL
+       UNION ALL SELECT 'payment', id, created_at FROM credit_payments WHERE business_id = $1 AND voided_at IS NULL
+       UNION ALL SELECT 'payout', id, created_at FROM supplier_payments WHERE business_id = $1 AND voided_at IS NULL
      ) records
      WHERE $2::text IS NULL OR kind = $2
      ORDER BY created_at DESC
@@ -74,33 +75,33 @@ export async function findLatest(businessId: number, kind?: Kind): Promise<Recor
 export async function recordExists(businessId: number, { kind, id }: RecordRef): Promise<boolean> {
   // TABLES and KIND_FILTER are fixed maps, so no user input reaches the SQL text.
   const { rows } = await db.query(
-    `SELECT 1 FROM ${TABLES[kind]} WHERE id = $1 AND business_id = $2 ${KIND_FILTER[kind] ?? ''}`,
+    `SELECT 1 FROM ${TABLES[kind]} WHERE id = $1 AND business_id = $2 AND voided_at IS NULL ${KIND_FILTER[kind] ?? ''}`,
     [id, businessId]
   );
   return rows.length > 0;
 }
 
 /**
- * Deletes one record and reverses its stock effect, atomically. Inside EDIT
- * this joins EDIT's transaction, so removing the old record and saving the
+ * Voids one record and reverses its stock effect, atomically. Inside EDIT
+ * this joins EDIT's transaction, so replacing the old record and saving the
  * new one happen together or not at all. Returns what was undone, or null.
  */
-export function undoById(businessId: number, { kind, id }: RecordRef): Promise<string | null> {
-  return withTransaction(() => undoRecord(businessId, kind, id));
+export function undoById(businessId: number, { kind, id }: RecordRef, reason: 'undo' | 'edit' = 'undo'): Promise<string | null> {
+  return withTransaction(() => undoRecord(businessId, kind, id, reason));
 }
 
 /**
- * Deletes one record and reverses its stock effect. Returns null if no such
- * record exists for this business (already undone, or someone else's id —
- * every DELETE is scoped by business_id).
+ * Voids one record and reverses its stock effect. Returns null if no such
+ * live record exists for this business (already undone, or someone else's id —
+ * every update is scoped by business_id).
  */
-async function undoRecord(businessId: number, kind: Kind, id: string): Promise<string | null> {
+async function undoRecord(businessId: number, kind: Kind, id: string, reason: string): Promise<string | null> {
   if (kind === 'sale') {
     // Sales recorded before quantities existed have NULL quantity and took 1 off stock.
     const { rows } = await db.query<{ product_id: string | null; product_name_raw: string; amount: string; quantity: string }>(
-      `DELETE FROM sales WHERE id = $1 AND business_id = $2
+      `UPDATE sales SET voided_at = now(), voided_reason = $3 WHERE id = $1 AND business_id = $2 AND voided_at IS NULL
        RETURNING product_id, product_name_raw, amount, COALESCE(quantity, 1) AS quantity`,
-      [id, businessId]
+      [id, businessId, reason]
     );
     const sale = rows[0];
     if (!sale) return null;
@@ -115,9 +116,10 @@ async function undoRecord(businessId: number, kind: Kind, id: string): Promise<s
 
   if (kind === 'expense' || kind === 'bill') {
     const { rows } = await db.query<{ description: string; amount: string; supplier: string | null }>(
-      `DELETE FROM expenses e WHERE e.id = $1 AND e.business_id = $2 ${KIND_FILTER[kind]}
+      `UPDATE expenses e SET voided_at = now(), voided_reason = $3
+       WHERE e.id = $1 AND e.business_id = $2 AND e.voided_at IS NULL ${KIND_FILTER[kind]}
        RETURNING e.description, e.amount, (SELECT name FROM suppliers WHERE id = e.supplier_id) AS supplier`,
-      [id, businessId]
+      [id, businessId, reason]
     );
     if (!rows[0]) return null;
     const amount = formatGHS(parseFloat(rows[0].amount));
@@ -128,10 +130,10 @@ async function undoRecord(businessId: number, kind: Kind, id: string): Promise<s
 
   if (kind === 'payout') {
     const { rows } = await db.query<{ amount: string; name: string }>(
-      `DELETE FROM supplier_payments p USING suppliers s
-       WHERE p.id = $1 AND p.business_id = $2 AND s.id = p.supplier_id
+      `UPDATE supplier_payments p SET voided_at = now(), voided_reason = $3 FROM suppliers s
+       WHERE p.id = $1 AND p.business_id = $2 AND p.voided_at IS NULL AND s.id = p.supplier_id
        RETURNING p.amount, s.name`,
-      [id, businessId]
+      [id, businessId, reason]
     );
     if (!rows[0]) return null;
     return `Undone: payment of ${formatGHS(parseFloat(rows[0].amount))} to ${rows[0].name}`;
@@ -139,9 +141,9 @@ async function undoRecord(businessId: number, kind: Kind, id: string): Promise<s
 
   if (kind === 'stock') {
     const { rows } = await db.query<{ product_id: string | null; product_name_raw: string; change_quantity: string }>(
-      `DELETE FROM stock_movements WHERE id = $1 AND business_id = $2
+      `UPDATE stock_movements SET voided_at = now(), voided_reason = $3 WHERE id = $1 AND business_id = $2 AND voided_at IS NULL
        RETURNING product_id, product_name_raw, change_quantity`,
-      [id, businessId]
+      [id, businessId, reason]
     );
     const movement = rows[0];
     if (!movement) return null;
@@ -157,18 +159,18 @@ async function undoRecord(businessId: number, kind: Kind, id: string): Promise<s
 
   if (kind === 'payment') {
     const { rows } = await db.query<{ amount: string; name: string }>(
-      `DELETE FROM credit_payments p USING customers c
-       WHERE p.id = $1 AND p.business_id = $2 AND c.id = p.customer_id
+      `UPDATE credit_payments p SET voided_at = now(), voided_reason = $3 FROM customers c
+       WHERE p.id = $1 AND p.business_id = $2 AND p.voided_at IS NULL AND c.id = p.customer_id
        RETURNING p.amount, c.name`,
-      [id, businessId]
+      [id, businessId, reason]
     );
     if (!rows[0]) return null;
     return `Undone: payment of ${formatGHS(parseFloat(rows[0].amount))} from ${rows[0].name}`;
   }
 
   const { rows } = await db.query<{ customer_name: string }>(
-    'DELETE FROM deliveries WHERE id = $1 AND business_id = $2 RETURNING customer_name',
-    [id, businessId]
+    'UPDATE deliveries SET voided_at = now(), voided_reason = $3 WHERE id = $1 AND business_id = $2 AND voided_at IS NULL RETURNING customer_name',
+    [id, businessId, reason]
   );
   if (!rows[0]) return null;
   return `Undone: delivery #${id} (${rows[0].customer_name})`;

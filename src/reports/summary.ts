@@ -40,36 +40,36 @@ export async function getSummary(businessId: number, range: DayRange): Promise<S
       `SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count,
               COALESCE(SUM(amount) FILTER (WHERE lower(payment_method) = 'credit'), 0) AS credit,
               COUNT(DISTINCT customer_id) AS customers
-       FROM sales WHERE business_id = $1 AND ${IN_RANGE('created_at')}`,
+       FROM sales WHERE business_id = $1 AND voided_at IS NULL AND ${IN_RANGE('created_at')}`,
       params
     ),
     db.query<{ total: string; count: string; credit: string }>(
       `SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count,
               COALESCE(SUM(amount) FILTER (WHERE on_credit), 0) AS credit
-       FROM expenses WHERE business_id = $1 AND ${IN_RANGE('created_at')}`,
+       FROM expenses WHERE business_id = $1 AND voided_at IS NULL AND ${IN_RANGE('created_at')}`,
       params
     ),
     db.query<{ total: string }>(
-      `SELECT COALESCE(SUM(amount), 0) AS total FROM credit_payments WHERE business_id = $1 AND ${IN_RANGE('created_at')}`,
+      `SELECT COALESCE(SUM(amount), 0) AS total FROM credit_payments WHERE business_id = $1 AND voided_at IS NULL AND ${IN_RANGE('created_at')}`,
       params
     ),
     db.query<{ total: string }>(
-      `SELECT COALESCE(SUM(amount), 0) AS total FROM supplier_payments WHERE business_id = $1 AND ${IN_RANGE('created_at')}`,
+      `SELECT COALESCE(SUM(amount), 0) AS total FROM supplier_payments WHERE business_id = $1 AND voided_at IS NULL AND ${IN_RANGE('created_at')}`,
       params
     ),
     // By product row, not typed text, so "fried rice" and "Fried Rice" are one product.
     db.query<{ name: string; total: string; quantity: string }>(
       `SELECT COALESCE(p.name, s.product_name_raw) AS name, SUM(s.amount) AS total, SUM(COALESCE(s.quantity, 1)) AS quantity
        FROM sales s LEFT JOIN products p ON p.id = s.product_id
-       WHERE s.business_id = $1 AND ${IN_RANGE('s.created_at')}
+       WHERE s.business_id = $1 AND s.voided_at IS NULL AND ${IN_RANGE('s.created_at')}
        GROUP BY 1 ORDER BY 2 DESC LIMIT 3`,
       params
     ),
     db.query<{ count: string }>(
-      `SELECT COUNT(*) AS count FROM deliveries WHERE business_id = $1 AND status = 'completed' AND ${IN_RANGE('completed_at')}`,
+      `SELECT COUNT(*) AS count FROM deliveries WHERE business_id = $1 AND voided_at IS NULL AND status = 'completed' AND ${IN_RANGE('completed_at')}`,
       params
     ),
-    db.query<{ count: string }>(`SELECT COUNT(*) AS count FROM deliveries WHERE business_id = $1 AND status = 'pending'`, [
+    db.query<{ count: string }>(`SELECT COUNT(*) AS count FROM deliveries WHERE business_id = $1 AND voided_at IS NULL AND status = 'pending'`, [
       businessId,
     ]),
     totalOwed(businessId),
@@ -158,35 +158,41 @@ export interface Transaction {
   ref: string;
   details: string;
   amount: number; // money going out is negative
+  party: string | null; // customer or supplier
+  method: string | null; // how it was paid (sales)
+  voided: Date | null; // when it was undone or replaced (only with includeVoided)
 }
 
-/** Every sale, expense, bill and payment (either direction) in the range, oldest first. */
-export async function getTransactions(businessId: number, range: DayRange): Promise<Transaction[]> {
-  const params = rangeParams(businessId, range);
+/**
+ * Every sale, expense, bill and payment (either direction) in the range, oldest
+ * first. `includeVoided` adds undone/replaced records too (EXPORT ALL), marked.
+ */
+export async function getTransactions(businessId: number, range: DayRange, opts = { includeVoided: false }): Promise<Transaction[]> {
+  const params = [...rangeParams(businessId, range), opts.includeVoided];
   const [sales, expenses, repayments, payouts] = await Promise.all([
-    db.query<{ id: string; created_at: Date; product: string; size: string | null; quantity: string | null; customer: string | null; payment: string | null; amount: string }>(
-      `SELECT s.id, s.created_at, COALESCE(p.name, s.product_name_raw) AS product, s.price_label AS size, s.quantity,
+    db.query<{ id: string; created_at: Date; product: string; size: string | null; quantity: string | null; customer: string | null; payment: string | null; amount: string; voided_at: Date | null }>(
+      `SELECT s.id, s.created_at, s.voided_at, COALESCE(p.name, s.product_name_raw) AS product, s.price_label AS size, s.quantity,
               c.name AS customer, s.payment_method AS payment, s.amount
        FROM sales s LEFT JOIN products p ON p.id = s.product_id LEFT JOIN customers c ON c.id = s.customer_id
-       WHERE s.business_id = $1 AND ${IN_RANGE('s.created_at')}`,
+       WHERE s.business_id = $1 AND (s.voided_at IS NULL OR $4::boolean) AND ${IN_RANGE('s.created_at')}`,
       params
     ),
-    db.query<{ id: string; created_at: Date; description: string; amount: string; on_credit: boolean; supplier: string | null }>(
-      `SELECT e.id, e.created_at, e.description, e.amount, e.on_credit, su.name AS supplier
+    db.query<{ id: string; created_at: Date; description: string; amount: string; on_credit: boolean; supplier: string | null; voided_at: Date | null }>(
+      `SELECT e.id, e.created_at, e.voided_at, e.description, e.amount, e.on_credit, su.name AS supplier
        FROM expenses e LEFT JOIN suppliers su ON su.id = e.supplier_id
-       WHERE e.business_id = $1 AND ${IN_RANGE('e.created_at')}`,
+       WHERE e.business_id = $1 AND (e.voided_at IS NULL OR $4::boolean) AND ${IN_RANGE('e.created_at')}`,
       params
     ),
-    db.query<{ id: string; created_at: Date; customer: string; amount: string }>(
-      `SELECT p.id, p.created_at, c.name AS customer, p.amount
+    db.query<{ id: string; created_at: Date; customer: string; amount: string; voided_at: Date | null }>(
+      `SELECT p.id, p.created_at, p.voided_at, c.name AS customer, p.amount
        FROM credit_payments p JOIN customers c ON c.id = p.customer_id
-       WHERE p.business_id = $1 AND ${IN_RANGE('p.created_at')}`,
+       WHERE p.business_id = $1 AND (p.voided_at IS NULL OR $4::boolean) AND ${IN_RANGE('p.created_at')}`,
       params
     ),
-    db.query<{ id: string; created_at: Date; supplier: string; amount: string }>(
-      `SELECT p.id, p.created_at, s.name AS supplier, p.amount
+    db.query<{ id: string; created_at: Date; supplier: string; amount: string; voided_at: Date | null }>(
+      `SELECT p.id, p.created_at, p.voided_at, s.name AS supplier, p.amount
        FROM supplier_payments p JOIN suppliers s ON s.id = p.supplier_id
-       WHERE p.business_id = $1 AND ${IN_RANGE('p.created_at')}`,
+       WHERE p.business_id = $1 AND (p.voided_at IS NULL OR $4::boolean) AND ${IN_RANGE('p.created_at')}`,
       params
     ),
   ]);
@@ -203,6 +209,9 @@ export async function getTransactions(businessId: number, range: DayRange): Prom
           .filter(Boolean)
           .join(' · '),
         amount: parseFloat(r.amount),
+        party: r.customer,
+        method: credit ? 'Credit' : r.payment,
+        voided: r.voided_at,
       };
     }),
     ...expenses.rows.map((r) => ({
@@ -211,6 +220,9 @@ export async function getTransactions(businessId: number, range: DayRange): Prom
       ref: `#${r.id}`,
       details: r.on_credit && r.supplier ? `${r.description} · ${r.supplier}` : r.description,
       amount: -parseFloat(r.amount),
+      party: r.supplier,
+      method: r.on_credit ? 'Credit' : null,
+      voided: r.voided_at,
     })),
     ...repayments.rows.map((r) => ({
       at: r.created_at,
@@ -218,6 +230,9 @@ export async function getTransactions(businessId: number, range: DayRange): Prom
       ref: `#${r.id}`,
       details: `from ${r.customer}`,
       amount: parseFloat(r.amount),
+      party: r.customer,
+      method: null,
+      voided: r.voided_at,
     })),
     ...payouts.rows.map((r) => ({
       at: r.created_at,
@@ -225,6 +240,9 @@ export async function getTransactions(businessId: number, range: DayRange): Prom
       ref: `#${r.id}`,
       details: `to ${r.supplier}`,
       amount: -parseFloat(r.amount),
+      party: r.supplier,
+      method: null,
+      voided: r.voided_at,
     })),
   ];
   return all.sort((a, b) => a.at.getTime() - b.at.getTime());

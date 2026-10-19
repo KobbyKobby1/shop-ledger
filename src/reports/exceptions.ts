@@ -61,7 +61,7 @@ export async function getExceptions(businessId: number, now = new Date()): Promi
       [businessId]
     ),
     db.query<{ id: string }>(
-      `SELECT id FROM deliveries WHERE business_id = $1 AND status = 'pending'
+      `SELECT id FROM deliveries WHERE business_id = $1 AND status = 'pending' AND voided_at IS NULL
        AND created_at < now() - make_interval(hours => $2) ORDER BY id`,
       [businessId, STALE_DELIVERY_HOURS]
     ),

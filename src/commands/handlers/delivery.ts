@@ -20,7 +20,7 @@ export const handleDelivery: CommandHandler = async (business, rest, rawMessage,
     const { rows } = await db.query<{ customer_name: string }>(
       `UPDATE deliveries
        SET status = 'completed', completed_at = now()
-       WHERE id = $1 AND business_id = $2 AND status = 'pending'
+       WHERE id = $1 AND business_id = $2 AND status = 'pending' AND voided_at IS NULL
        RETURNING customer_name`,
       [id, business.id]
     );
@@ -28,7 +28,7 @@ export const handleDelivery: CommandHandler = async (business, rest, rawMessage,
 
     // Tapping "Mark delivered" twice shouldn't re-stamp the completion time.
     const { rows: existing } = await db.query(
-      `SELECT 1 FROM deliveries WHERE id = $1 AND business_id = $2`,
+      `SELECT 1 FROM deliveries WHERE id = $1 AND business_id = $2 AND voided_at IS NULL`,
       [id, business.id]
     );
     return existing[0] ? `Delivery #${id} was already marked as completed.` : `No delivery found with ID ${id}.`;
@@ -52,7 +52,7 @@ export const handleDelivery: CommandHandler = async (business, rest, rawMessage,
   );
 
   const { rows: pendingRows } = await db.query<{ count: string }>(
-    `SELECT COUNT(*) FROM deliveries WHERE business_id = $1 AND status = 'pending'`,
+    `SELECT COUNT(*) FROM deliveries WHERE business_id = $1 AND status = 'pending' AND voided_at IS NULL`,
     [business.id]
   );
 

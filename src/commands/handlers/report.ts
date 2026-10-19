@@ -1,6 +1,7 @@
 import { DayRange, isoDay, parseDateRange, parsePeriod, periodRange, today } from '../dates';
 import { getSummary, getTransactions, summaryText } from '../../reports/summary';
 import { statementPdf } from '../../reports/statement-pdf';
+import { transactionsCsv } from '../../reports/export';
 import { CommandHandler, Reply, ReplyOption } from '../types';
 
 // Tapping a row sends its id, which REPORT / STATEMENT then read.
@@ -70,5 +71,36 @@ export const handleStatement: CommandHandler = async (business, rest): Promise<R
       data: pdf,
       caption: `${business.name} statement, ${range.label}`,
     },
+  };
+};
+
+const fileSlug = (name: string) => name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'shop';
+
+/**
+ * EXPORT [period | dates]  -> every transaction as a CSV file (Excel, Google
+ *     Sheets, a bookkeeper). Defaults to this month.
+ * EXPORT ALL               -> everything ever recorded, including undone and
+ *     replaced records, with the day they were undone.
+ */
+export const handleExport: CommandHandler = async (business, rest): Promise<Reply | string> => {
+  const all = /^all$/i.test(rest.trim());
+  const range: DayRange | null = all
+    ? { from: { y: 2000, m: 1, d: 1 }, to: today(), label: 'Everything' }
+    : readRange(rest.trim() || 'month');
+  if (!range) return { text: `Couldn't read those dates. Try:\nEXPORT MONTH, EXPORT LAST MONTH, EXPORT 1/9 - 30/9, EXPORT ALL`, options: REPORT_MENU };
+
+  const txns = await getTransactions(business.id, range, { includeVoided: all });
+  if (!txns.length) return `No transactions ${all ? 'yet' : `for ${/^(This|Last|Today|Yesterday)/.test(range.label) ? range.label.toLowerCase() : range.label}`}.`;
+  const name = all ? `${fileSlug(business.name)}-all-records.csv` : `${fileSlug(business.name)}-${isoDay(range.from)}-to-${isoDay(range.to)}.csv`;
+  const undone = all ? txns.filter((t) => t.voided).length : 0;
+  return {
+    text: [
+      `📊 ${txns.length} transactions (${range.label}) in the file below. It opens in Excel, Google Sheets or WPS.`,
+      all && undone ? `${undone} of them were undone or replaced; the last column says when.` : null,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    // ponytail: sent as text/plain, which WhatsApp accepts for documents; the .csv name makes phones open it as a sheet.
+    document: { filename: name, data: transactionsCsv(txns, all), caption: `${business.name}: ${range.label}`, mimeType: 'text/plain' },
   };
 };

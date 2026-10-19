@@ -58,6 +58,8 @@ Bot replies:  Sale #231 recorded
 | Add customer | `CUSTOMER ADD \| <name> \| <phone>` | `CUSTOMER ADD Ama 055XXXXXXX` |
 | Report | `REPORT [period or dates]` | `REPORT`, `REPORT LAST MONTH`, `REPORT 1/9 - 30/9` |
 | Statement (totals + PDF) | `STATEMENT [period or dates]` | `STATEMENT 1/9/2026 - 30/9/2026` |
+| Spreadsheet (CSV) | `EXPORT [period or dates]`, `EXPORT ALL` | `EXPORT LAST MONTH` |
+| Receipt for a customer (PDF) | `RECEIPT [sale id]` | `RECEIPT 231` |
 | Automatic summaries | `SUMMARY <period> ON [time]` | `SUMMARY DAILY ON 21:30`, `SUMMARY OFF` |
 | Undo | `UNDO` (or `UNDO SALE #12`) | `UNDO` |
 | Fix a record | `EDIT <new details>` (or `EDIT SALE #12 ...`) | `EDIT 150 \| Fried Rice` |
@@ -213,7 +215,7 @@ the promised day. The thresholds are constants in `src/reports/exceptions.ts`.
   after its year, update `plan_price` for that business by hand.
 - Reminders go out at 10:00 three days before the plan ends and on the day.
 - **When a plan lapses, nothing is deleted and reading never locks:** `REPORT`,
-  `STATEMENT`, `OWED`, `OWING`, `EXCEPTIONS`, `PLAN` and `SUBSCRIBE` keep
+  `STATEMENT`, `EXPORT`, `RECEIPT`, `OWED`, `OWING`, `EXCEPTIONS`, `PLAN` and `SUBSCRIBE` keep
   working; recording new things, links and the shop page wait for renewal.
   Customers can still pay links that were already sent.
 - Leave `PLAN_PRICE_GHS` empty to switch billing off: no trial countdown and
@@ -242,8 +244,14 @@ you count. Sending it again the same day replaces the earlier count.
 ### Fixing mistakes
 
 - **Every reply shows the record's ID** (`Sale #231 recorded`) and comes with
-  **[Undo] [Today's report]** buttons (deliveries: **[Mark delivered] [Undo]**).
-  The Undo button removes that exact record, even from an old message.
+  **[Undo] [Today's report]** buttons (sales add **[Receipt]** when there's
+  room; deliveries: **[Mark delivered] [Undo]**). The Undo button removes that
+  exact record, even from an old message.
+- **Nothing is ever deleted.** UNDO and EDIT mark the record void (when, and
+  whether it was undone or replaced); reports, debts, stock checks and
+  receipts ignore void records, and `EXPORT ALL` lists them with the day they
+  were undone, so there's always a trail for disputes. A test fails if a new
+  query forgets to skip void records.
 - `UNDO` removes your most recent sale, expense, bill, stock change, delivery
   or payment (either direction) and puts stock back; send it again for the one
   before.
@@ -269,6 +277,14 @@ you count. Sending it again the same day replaces the earlier count.
 - `STATEMENT` sends the same totals plus a **PDF listing every sale, expense
   and credit repayment** in the range — printable, for loans, tax or a
   bookkeeper. Every report has a **[Get PDF statement]** button.
+- `EXPORT` sends the same transactions as a **CSV file** for Excel, Google
+  Sheets or a bookkeeper (date, time, type, ref, details, customer/supplier,
+  payment, amount; UTF-8 so names with accents read right). Defaults to this
+  month; `EXPORT ALL` is everything ever recorded, undone records included.
+- `RECEIPT 231` sends a **one-page PDF receipt** to forward to the customer:
+  shop name, items, total, how it was paid. Items paid together through a link
+  or the shop page come out as one receipt with the payment reference.
+  Payment alerts carry a **[Send receipt]** button.
 - **Automatic summaries are off until an owner switches one on:**
   `SUMMARY DAILY ON` (8pm by default), `SUMMARY MONTHLY ON 21:30`,
   `SUMMARY TIME 9pm`, `SUMMARY WEEKLY OFF`, `SUMMARY OFF`; `SUMMARY` shows
@@ -386,7 +402,8 @@ npm test
 ```
 
 Runs the parsing, date/period, webhook signature, WhatsApp payload, PDF,
-payment page, debt aging and exceptions, billing and shop page checks. None of
+payment page, debt aging and exceptions, billing, shop page, CSV export and
+receipt checks, plus a scan that every query skips undone records. None of
 them need a database.
 
 ## Project structure
@@ -427,11 +444,13 @@ src/
                               customer, price, credit (PAID/OWED), remind, payables
                               (OWE/PAID TO/OWING), close (CLOSE), undo,
                               report (REPORT/STATEMENT), summary, promise,
-                              exceptions, plan (PLAN/SUBSCRIBE), shop
+                              exceptions, plan (PLAN/SUBSCRIBE), shop, receipt
   reports/
     summary.ts              — report totals and transaction lists for any date range
     exceptions.ts           — the NEEDS ATTENTION rules
     statement-pdf.ts        — the PDF statement
+    export.ts               — CSV export
+    receipt-pdf.ts          — the customer receipt PDF
     scheduler.ts            — automatic summaries, plan reminders, pruning old message ids
 test/                       — npm test
 ```
@@ -442,9 +461,7 @@ test/                       — npm test
   sales minus expenses.
 - **Staff access:** employees recording sales from their own numbers, with
   reports for the owner only.
-- **CSV export** alongside the PDF statement, and a customer receipt PDF.
 - **Order lifecycle:** linking deliveries to sales, confirming manual MoMo
   payments (paste the SMS), delivery proof photos.
-- **Audit trail:** UNDO and EDIT delete records today; soft delete would keep a trace.
 - **Natural language / voice notes** ("I sold 3 sobolo for 45 cedis") — worth
   adding once real usage shows what owners actually type.

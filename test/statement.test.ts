@@ -4,7 +4,7 @@ import assert from 'assert';
 process.env.DATABASE_URL ??= 'postgresql://unused@localhost/unused';
 const { statementPdf } = require('../src/reports/statement-pdf');
 
-const summary = {
+const summary = { exceptions: null,
   sales: 150, salesCount: 1, creditSales: 0, expenses: 80, expensesCount: 1, repayments: 0,
   topProducts: [], customers: 1, deliveriesCompleted: 0, owedNow: 0, pendingDeliveries: 0,
 };

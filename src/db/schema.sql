@@ -202,6 +202,22 @@ CREATE TABLE IF NOT EXISTS processed_messages (
   received_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Audit trail: UNDO and EDIT mark a record void instead of deleting it, so
+-- there's always a trace (disputes, "who changed what"). Every read filters
+-- voided_at IS NULL; test/voided.test.ts fails if a query forgets.
+ALTER TABLE sales ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ;
+ALTER TABLE sales ADD COLUMN IF NOT EXISTS voided_reason TEXT;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS voided_reason TEXT;
+ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ;
+ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS voided_reason TEXT;
+ALTER TABLE credit_payments ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ;
+ALTER TABLE credit_payments ADD COLUMN IF NOT EXISTS voided_reason TEXT;
+ALTER TABLE supplier_payments ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ;
+ALTER TABLE supplier_payments ADD COLUMN IF NOT EXISTS voided_reason TEXT;
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ;
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS voided_reason TEXT;
+
 -- Promises to pay (PROMISE Kwame friday): one current promise per customer,
 -- cleared once they're paid up. A past date with money still owed shows as a
 -- broken promise in EXCEPTIONS.

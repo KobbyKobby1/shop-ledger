@@ -214,6 +214,7 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
     const amount = parseFloat(link.amount);
     let note: string;
     let what: string;
+    let receiptFor: string | null = null; // a sale id, for the [Send receipt] button
 
     if (link.kind === 'cart') {
       // A storefront order: one sale per item, all for this customer.
@@ -229,6 +230,7 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
         ids.push(sale[0].id);
       }
       await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now(), sale_id = $2 WHERE id = $1`, [link.id, ids[0]]);
+      receiptFor = ids[0];
       what = items.map(itemText).join(', ');
       note = [
         `🛒 New order! ${who} paid ${formatGHS(amount)} (${method})`,
@@ -249,6 +251,7 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
         [link.business_id, customerId, link.product_id, link.product_name, amount, quantity, method, link.price_label, `PAYLINK ${link.code} ${tx.reference}`]
       );
       await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now(), sale_id = $2 WHERE id = $1`, [link.id, sale[0].id]);
+      receiptFor = sale[0].id;
       what = `${quantity !== 1 ? `${quantity} ` : ''}${link.product_name}${link.price_label ? ` (${link.price_label})` : ''}`;
       note = `✅ ${who} paid ${formatGHS(amount)} for ${what} (${method}).\nSale #${sale[0].id} recorded and stock updated. Their number is saved.`;
     } else {
@@ -267,6 +270,7 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
       outcome: 'recorded' as const,
       ownerPhone: await ownerOf(),
       note,
+      receiptFor,
       template: { kind: 'payment' as const, params: [link.payer_name, formatGHS(amount), what] },
     };
   });
@@ -274,7 +278,8 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
   // Tell the vendor after the records are safely saved: a plain message inside
   // WhatsApp's 24h window, the approved template outside it.
   if (result.outcome === 'recorded') {
-    await notifyOwner(result.ownerPhone!, { text: result.note! }, result.template!).catch((err) => console.error('Payment notice failed:', err));
+    const receipt = 'receiptFor' in result && result.receiptFor ? [{ id: `RECEIPT ${result.receiptFor}`, title: 'Send receipt' }] : undefined;
+    await notifyOwner(result.ownerPhone!, { text: result.note!, options: receipt }, result.template!).catch((err) => console.error('Payment notice failed:', err));
   }
   return result.outcome;
 }
