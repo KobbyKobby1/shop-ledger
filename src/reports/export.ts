@@ -1,9 +1,15 @@
 import { TIMEZONE } from '../commands/dates';
 import { Transaction } from './summary';
 
-/** One CSV field: quoted when it holds a comma, quote or line break (quotes doubled). */
+/**
+ * One CSV field: quoted when it holds a comma, quote or line break (quotes
+ * doubled). Names can come from customers (the payment page), so text that a
+ * spreadsheet would run as a formula (=, +, -, @, tab, CR first) gets a leading
+ * apostrophe; plain numbers like -80.00 are left as numbers.
+ */
 const field = (v: string | number | null) => {
-  const s = v === null ? '' : String(v);
+  let s = v === null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 

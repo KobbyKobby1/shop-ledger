@@ -30,6 +30,10 @@ const text = buf.toString('utf8');
 assert.ok(text.startsWith('﻿'), 'starts with a UTF-8 BOM so Excel reads names right');
 assert.deepEqual(readCsv(text.slice(1)), [['Name', 'Amount'], [tricky, '12.50'], ['Kwame', '']], 'commas, quotes and line breaks round-trip');
 
+// A customer-typed name can't become a spreadsheet formula; negative amounts stay numbers.
+const formula = readCsv(toCsv([['=HYPERLINK("http://x","Pay")', '@SUM(A1)', '+1', '-80.00']]).toString('utf8').slice(1));
+assert.deepEqual(formula[0], [`'=HYPERLINK("http://x","Pay")`, "'@SUM(A1)", "'+1", '-80.00']);
+
 // Transactions: Accra date and time columns, signed amounts, and the undone column only for EXPORT ALL.
 const txns = [
   { at: new Date('2026-10-19T09:05:00Z'), type: 'Sale', ref: '#1', details: 'jollof x2', amount: 60, party: 'Ama', method: 'MoMo', voided: null },
