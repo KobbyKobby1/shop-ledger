@@ -8,3 +8,4 @@ dist/
 
 *.log
 .playwright-mcp/
+screenshots/
