@@ -223,6 +223,16 @@ the promised day. The thresholds are constants in `src/reports/exceptions.ts`.
 - A one-off setup fee (loading a seller's products, prices and existing debts)
   is handled by hand for now; there's no command for it.
 
+### Privacy Policy and Terms
+
+`/privacy` and `/terms` are linked from the home page footer, every payment
+slip and shop page, and the bot's first sign-up message. They describe what
+the code does with data, so update them (`src/web/legal.ts`, with its
+`LAST_UPDATED` date) whenever that changes. Set `LEGAL_NAME`,
+`BUSINESS_ADDRESS` and `SUPPORT_EMAIL` to show your registered business
+details; empty ones are left out. They are drafts: have a lawyer in Ghana
+review them before launch.
+
 ### Messages outside the 24-hour window
 
 WhatsApp lets the bot send normal messages only within 24 hours of the owner's
@@ -477,6 +487,7 @@ src/
   web/
     landing.ts              — the home page: what it does, pricing, Start on WhatsApp
     devchat.ts              — the chat simulator at /dev (DEV_CHAT=on, your computer only)
+    legal.ts                — the Privacy Policy (/privacy) and Terms of Service (/terms)
   billing/
     plan.ts                 — trial / paid / expired, price locking, what stays open when expired
   db/
