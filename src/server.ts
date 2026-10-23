@@ -5,6 +5,7 @@ import { startSummaryScheduler } from './reports/scheduler';
 import { paymentsRouter } from './payments/routes';
 import { shopRouter } from './payments/shop';
 import { landingPage } from './web/landing';
+import { privacyPage, termsPage } from './web/legal';
 import { devChatRouter } from './web/devchat';
 
 dotenv.config();
@@ -32,6 +33,8 @@ app.use(shopRouter);
 
 // The public home page: what it is, pricing, and a Start button into WhatsApp.
 app.get('/', (_req, res) => res.send(landingPage()));
+app.get('/privacy', (_req, res) => res.send(privacyPage()));
+app.get('/terms', (_req, res) => res.send(termsPage()));
 app.get('/favicon.ico', (_req, res) => res.sendStatus(204));
 
 // The chat simulator (/dev), for testing on your own computer only: anyone

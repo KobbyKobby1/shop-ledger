@@ -1,10 +1,14 @@
 import { listPrice } from '../billing/plan';
 import { escapeHtml } from '../payments/pages';
+import { publicUrl } from '../payments/links';
 
-// The public home page: what Shop Ledger does, what it costs, and one button
-// that opens WhatsApp. WhatsApp itself proves the seller's number, so there's
-// no password or form: the bot asks for the shop's name and they're in.
-// Same paper-and-indigo look as the payment pages; no scripts or web fonts.
+// The public home page. Built from the design mockup ("ShopLedger — landing
+// page"): ledger-paper sections, an animated phone showing a real chat, a
+// ticker of commands, feature cards, a dark pricing card and an FAQ. Copy only
+// claims what the product does today. One button opens WhatsApp: WhatsApp
+// proves the seller's number, so there's no form or password.
+// Plain HTML + CSS; a few lines of script play the phone's chat (it shows the
+// finished chat without them, and with reduced motion).
 
 /** wa.me link to the bot with a first message typed in, or null if the number isn't set. */
 export function startLink(): string | null {
@@ -12,214 +16,548 @@ export function startLink(): string | null {
   return number ? `https://wa.me/${number}?text=${encodeURIComponent('Hi Shop Ledger, I want to start')}` : null;
 }
 
-const money = (n: number) => `GHS ${Number.isInteger(n) ? n : n.toFixed(2)}`;
+const ICON = {
+  chat: '<path d="M21 12a8.5 8.5 0 0 1-12.4 7.6L3.5 21l1.4-4.9A8.5 8.5 0 1 1 21 12z"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/>',
+  book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5z"/><path d="M4 19a2 2 0 0 1 2-2h13"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>',
+};
+const svg = (paths: string, size = 20, extra = '') =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra}>${paths}</svg>`;
+
+const FEATURES: { title: string; text: string; footL: string; footR: string; tint: string; icon: string; dark?: boolean; mono?: boolean }[] = [
+  {
+    title: 'Who owes you, and for how long',
+    text: 'Debts sorted oldest first. Send polite one-tap WhatsApp reminders with a payment link — without the awkwardness.',
+    footL: 'Aging', footR: 'Oldest debt: 14 days', tint: 'amber',
+    icon: '<path d="M6 3h12M6 21h12M7 3v3a5 5 0 0 0 10 0V3M7 21v-3a5 5 0 0 1 10 0v3"/>',
+  },
+  {
+    title: 'MoMo payments that record themselves',
+    text: 'MTN, Telecel and AT Money, or card. When a customer pays your link, the sale is recorded, stock updates and their tab clears.',
+    footL: 'Reconciliation', footR: 'Automatic', tint: 'mint', dark: true,
+    icon: '<path d="M4 9h14l-3.5-3.5M20 15H6l3.5 3.5"/>',
+  },
+  {
+    title: 'Your own shop page',
+    text: 'One link for your WhatsApp Status or Instagram bio, with your current prices. Customers order and pay by MoMo; you get their address.',
+    footL: 'Shop page', footR: '', tint: 'blue', mono: true,
+    icon: '<path d="M4 10v10h16V10"/><path d="M3 4h18l-1 6H4L3 4z"/><path d="M9 20v-5h6v5"/>',
+  },
+  {
+    title: 'End-of-day cash check',
+    text: 'Send <code>CLOSE 820</code> to check the cash and MoMo you counted against today\'s records before you lock up.',
+    footL: 'Drawer balance', footR: 'Short: GHS 0.00', tint: 'violet',
+    icon: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/>',
+  },
+  {
+    title: 'PDF statements & Excel export',
+    text: 'Any dates, every transaction. For a bank loan application, your accountant or your partners. Receipts for customers too.',
+    footL: 'Formats', footR: 'PDF · Excel (CSV)', tint: 'rose',
+    icon: '<path d="M14 3H6v18h12V7l-4-4z"/><path d="M14 3v4h4M9 13h6M9 17h4"/>',
+  },
+  {
+    title: 'Needs attention',
+    text: 'Overdue debts, broken promises to pay, a short till and deliveries still waiting, flagged at the top of every report.',
+    footL: 'Where', footR: 'Top of every REPORT', tint: 'green',
+    icon: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4l2-2z"/><path d="M10 21h4"/>',
+  },
+];
+
+const FAQ: [string, string][] = [
+  ['Do I need to install anything?', "No. Shop Ledger works entirely inside the WhatsApp you already have. If you can send a chat message, you're ready."],
+  ['Who can see my records?', 'Only you, from your own WhatsApp number. Customers only see the payment page for what they are buying. We never sell or share your records.'],
+  ['Where does customer money go?', 'Payments go through Paystack straight into your MTN MoMo, Telecel Cash, AT Money or bank account. Shop Ledger never holds your money.'],
+  ['What if I stop paying?', "You're never locked out of your records. Pause and you keep read and export access to all your sales, debts, statements and receipts."],
+  ['I made a mistake — can I fix it?', 'Yes. Tap Undo under any record or reply <code>UNDO</code>, or send <code>EDIT</code> with the right details. Change a price any time with <code>PRICE</code>.'],
+];
+
+const TICKER = ['sold 5 bags rice paid cash', 'REPORT TODAY', 'sold 2 jollof to Ama credit', 'CLOSE 820', 'REMIND Kwame', 'PROMISE Kwame friday', 'SHOP', 'UNDO'];
 
 export function landingPage(): string {
   const start = startLink();
   const price = listPrice();
   const fee = parseFloat(process.env.PLATFORM_FEE_PERCENT ?? '3');
-  const cta = (label: string, cls = 'btn') =>
+  const host = publicUrl().replace(/^https?:\/\//, '');
+  const v = escapeHtml;
+  const cta = (label: string, cls: string, icon = '', after = '') =>
     start
-      ? `<a class="${cls}" href="${escapeHtml(start)}" rel="noopener">${label}</a>`
-      : `<span class="${cls} off" aria-disabled="true">Opening soon</span>`;
+      ? `<a class="btn ${cls}" href="${v(start)}" rel="noopener">${icon}<span>${label}</span>${after}</a>`
+      : `<span class="btn ${cls} off" aria-disabled="true">${icon}<span>Opening soon</span></span>`;
+  const priceText = price !== null ? `GH₵ ${Number.isInteger(price) ? price : price.toFixed(2)}` : 'Free';
+
+  const features = FEATURES.map(
+    (f) => `<div class="card lift${f.dark ? ' ledger-dark dark-card' : ''}">
+      <span class="tile tile-${f.tint} lift-icon">${svg(f.icon, 24, ' stroke-width="1.9"')}</span>
+      <h3 class="display">${f.title}</h3>
+      <p class="pretty">${f.text}</p>
+      <span class="foot"><span>${f.footL}</span><span class="${f.mono ? 'mono' : 'good'}">${f.mono ? `${v(host)}/s/your-shop` : f.footR}</span></span>
+    </div>`
+  ).join('');
+
+  const faq = FAQ.map(
+    ([q, a], i) => `<details${i === 0 ? ' open' : ''}><summary class="display">${q}${svg(ICON.chev, 22, ' class="chev"')}</summary><p class="pretty">${a}</p></details>`
+  ).join('');
+
+  const tick = TICKER.map((t) => `<span>${t}</span><span class="dotsep">●</span>`).join('');
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shop Ledger: your shop's books in WhatsApp</title>
+<title>Shop Ledger — your shop's books, kept in WhatsApp</title>
 <meta name="description" content="Record sales by chat, track who owes you, and get paid by MoMo with every payment recorded automatically. 14 days free.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
 <style>
   :root {
-    --ink: #1e2a55; --ink-soft: #55608a; --paper: #ffffff; --ground: #eef0f6; --rule: #d3d7e6;
-    --gold: #c9890a; --stamp: #16794a; --btn: #1e2a55; --btn-text: #ffffff;
-    --bubble-me: #dcf3e3; --bubble-bot: #ffffff; --chat: #e9e3d8;
+    --ink:#121E42; --ink-2:#1E2A55; --text:#45464E; --muted:#5B6478; --paper:#F8F7F2; --white:#fff;
+    --green:#059669; --green-d:#047857; --green-l:#10B981; --mint:#4EDEA3; --mint-l:#6FFBBE; --gold:#F59E0B;
+    --line:rgba(18,30,66,.08); --line-2:rgba(18,30,66,.1);
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --ink: #e6e9f5; --ink-soft: #a3abc8; --paper: #1b2140; --ground: #10142a; --rule: #333b63;
-      --gold: #e3a52a; --stamp: #4cc488; --btn: #e6e9f5; --btn-text: #10142a;
-      --bubble-me: #1f4a35; --bubble-bot: #232a4f; --chat: #161b36;
-    }
+  * { box-sizing:border-box; }
+  html { -webkit-text-size-adjust:100%; scroll-behavior:smooth; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums; overflow-x:hidden; }
+  a { color:var(--ink); } a:hover { color:var(--green-d); }
+  .display { font-family:"Plus Jakarta Sans",Inter,system-ui,sans-serif; }
+  .text-balance { text-wrap:balance; } .pretty { text-wrap:pretty; }
+  .wrap { max-width:1200px; margin:0 auto; }
+  code { padding:1px 6px; border-radius:5px; background:#F1F5F9; font:600 .95em Inter,system-ui,sans-serif; color:var(--ink); }
+  .ledger-bg { background-color:var(--paper); background-image:
+    linear-gradient(90deg,transparent 0 55px,rgba(217,119,6,.30) 55px 56px,transparent 56px 60px,rgba(217,119,6,.30) 60px 61px,transparent 61px),
+    repeating-linear-gradient(180deg,transparent 0 35px,rgba(18,30,66,.065) 35px 36px); }
+  .ledger-dark { background-color:var(--ink); background-image:repeating-linear-gradient(180deg,transparent 0 35px,rgba(255,255,255,.045) 35px 36px); }
+
+  /* Buttons */
+  .btn { display:inline-flex; align-items:center; gap:10px; text-decoration:none; font-weight:600; border-radius:12px;
+    transition:transform .18s ease,box-shadow .18s ease,background-color .18s ease; }
+  .btn:hover { transform:translateY(-2px); } .btn:active { transform:scale(.97); }
+  .btn:focus-visible, summary:focus-visible, a:focus-visible { outline:3px solid var(--gold); outline-offset:3px; }
+  .btn.off { opacity:.6; pointer-events:none; }
+  .btn-green { background:var(--green); color:#fff; } .btn-green:hover { background:var(--green-d); color:#fff; }
+  .btn-indigo { background:var(--ink); color:#fff; box-shadow:0 14px 30px -12px rgba(18,30,66,.55),inset 0 1px 0 rgba(255,255,255,.08); }
+  .btn-indigo:hover { background:var(--ink-2); color:#fff; box-shadow:0 18px 36px -12px rgba(18,30,66,.55); }
+  .btn-nav { min-height:44px; padding:0 18px; border-radius:10px; font-size:15px; box-shadow:0 6px 16px -6px rgba(5,150,105,.6); }
+  .btn-hero { min-height:56px; padding:0 26px; font-size:16px; gap:12px; }
+  .btn-hero .wa { color:var(--mint); }
+
+  /* Header */
+  header { position:sticky; top:0; z-index:50; background:rgba(248,247,242,.82); backdrop-filter:saturate(160%) blur(14px);
+    -webkit-backdrop-filter:saturate(160%) blur(14px); border-bottom:1px solid var(--line); }
+  header .wrap { padding:14px 24px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  .brand { display:flex; align-items:center; gap:10px; text-decoration:none; color:var(--ink); }
+  .brand-mark { width:36px; height:36px; border-radius:10px; background:var(--ink); color:var(--mint); display:flex; align-items:center; justify-content:center; }
+  .brand b { font-size:20px; font-weight:800; letter-spacing:-.02em; white-space:nowrap; }
+  .btn { white-space:nowrap; }
+  nav { display:flex; align-items:center; gap:32px; font-size:15px; font-weight:500; }
+  nav a { text-decoration:none; color:var(--text); }
+  @media (max-width:880px) { nav { display:none; } }
+
+  /* Hero */
+  .hero { position:relative; overflow:hidden; padding:56px 24px 72px; }
+  .hero-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(480px,100%),1fr)); gap:40px; align-items:center; }
+  .hero-copy { display:flex; flex-direction:column; gap:28px; padding-left:24px; }
+  .pill { align-self:flex-start; display:inline-flex; align-items:center; gap:10px; padding:7px 14px 7px 10px; border-radius:999px;
+    background:#fff; border:1px solid var(--line-2); box-shadow:0 1px 2px rgba(18,30,66,.05);
+    font-size:12px; font-weight:700; letter-spacing:.08em; color:#065F46; }
+  .live { width:8px; height:8px; border-radius:50%; background:var(--green-l); }
+  h1 { margin:0; font-size:clamp(2.6rem,4.4vw + .4rem,4.6rem); line-height:1.02; font-weight:800; letter-spacing:-.035em; }
+  h1 .green { color:var(--green); }
+  h1 .hl { position:relative; display:inline-block; color:var(--green); }
+  h1 .hl svg { position:absolute; left:0; bottom:-10px; width:100%; height:14px; overflow:visible; }
+  .lede { margin:0; max-width:540px; font-size:19px; line-height:1.6; color:var(--text); }
+  .cta-row { display:flex; flex-wrap:wrap; align-items:center; gap:16px 20px; }
+  .note { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--text); }
+  .note svg { color:var(--green); } .note strong { color:var(--ink); }
+  .small { margin:-8px 0 0; font-size:13px; color:var(--muted); }
+  .works { display:flex; flex-direction:column; gap:14px; padding-top:24px; border-top:1px dashed rgba(18,30,66,.18); max-width:560px; }
+  .works p { margin:0; font-size:12px; font-weight:700; letter-spacing:.08em; color:var(--muted); }
+  .chips { display:flex; flex-wrap:wrap; gap:10px; font-size:14px; font-weight:600; }
+  .chips span { display:inline-flex; align-items:center; gap:8px; padding:7px 12px; border-radius:8px; background:#fff; border:1px solid var(--line-2); }
+  .chips i { width:9px; height:9px; border-radius:50%; }
+  .chips svg { color:var(--green); }
+
+  /* The phone */
+  .stage { position:relative; height:900px; display:flex; align-items:center; justify-content:center; perspective:1800px; }
+  .glow { position:absolute; width:460px; height:460px; border-radius:50%; top:160px; left:50%; margin-left:-230px; filter:blur(10px);
+    background:radial-gradient(closest-side,rgba(78,222,163,.38),rgba(78,222,163,0)); }
+  .floor { position:absolute; bottom:22px; left:50%; margin-left:-150px; width:300px; height:34px; border-radius:50%; filter:blur(6px);
+    background:radial-gradient(closest-side,rgba(18,30,66,.45),rgba(18,30,66,0)); }
+  .tilt { transform:rotateY(-15deg) rotateX(6deg) rotateZ(1.5deg); transition:transform 1s cubic-bezier(.2,.8,.2,1); transform-style:preserve-3d; }
+  .stage:hover .tilt { transform:rotateY(-4deg) rotateX(2deg) rotateZ(.4deg); }
+  .phone { position:relative; width:384px; height:806px; border-radius:66px; padding:4px;
+    background:linear-gradient(140deg,#e4e1da 0%,#9a968e 18%,#d6d2ca 36%,#837f78 58%,#c9c5bd 78%,#8d8982 100%);
+    box-shadow:0 0 0 1px rgba(0,0,0,.35),inset 0 0 0 1px rgba(255,255,255,.55),inset 0 2px 3px rgba(255,255,255,.4),inset 0 -2px 4px rgba(0,0,0,.25),
+      40px 60px 90px -30px rgba(18,30,66,.55),12px 24px 40px -18px rgba(18,30,66,.45); }
+  .side { position:absolute; width:4px; background:linear-gradient(180deg,#c9c5bd,#8a867f); }
+  .side.l { left:-3px; border-radius:3px 0 0 3px; } .side.r { right:-3px; border-radius:0 3px 3px 0; }
+  .bezel { width:100%; height:100%; border-radius:62px; background:#050506; padding:11px; box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.07),inset 0 0 0 3px #000; }
+  .screen { position:relative; width:100%; height:100%; border-radius:52px; overflow:hidden; display:flex; flex-direction:column; background:#F7F6F1;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif; }
+  .island { position:absolute; top:11px; left:50%; margin-left:-62px; width:124px; height:36px; border-radius:20px; background:#000; z-index:6; }
+  .status { height:54px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:6px 30px 0 40px; color:#0A0A0A;
+    font-size:16px; font-weight:600; position:relative; z-index:5; }
+  .chat-head { flex:none; display:flex; align-items:center; gap:10px; padding:6px 14px 10px 8px; background:rgba(247,246,241,.94); border-bottom:.5px solid rgba(0,0,0,.14); }
+  .avatar { position:relative; width:38px; height:38px; border-radius:50%; background:var(--ink); color:var(--mint); display:flex; align-items:center; justify-content:center; flex:none; }
+  .avatar::after { content:""; position:absolute; right:0; bottom:0; width:10px; height:10px; border-radius:50%; background:var(--green-l); box-shadow:0 0 0 2px #F7F6F1; }
+  .who { display:flex; flex-direction:column; flex:1; min-width:0; gap:1px; }
+  .who b { font-size:16px; font-weight:600; color:#0A0A0A; }
+  .who span { font-size:12.5px; color:var(--muted); } .who span.typing { color:var(--green-d); }
+  .chat { flex:1; min-height:0; overflow:hidden; display:flex; flex-direction:column; justify-content:flex-end; gap:8px; padding:12px 12px 10px;
+    background-color:#F1EDE4; background-image:repeating-linear-gradient(180deg,transparent 0 27px,rgba(18,30,66,.05) 27px 28px); }
+  .day { align-self:center; margin-bottom:4px; padding:4px 10px; border-radius:8px; background:rgba(255,255,255,.85); font-size:11.5px; font-weight:600; color:var(--muted); }
+  .out { align-self:flex-end; max-width:78%; padding:8px 10px 6px 12px; border-radius:18px 18px 5px 18px; background:var(--ink-2); color:#fff; font-size:15px; line-height:1.35; flex-direction:column; }
+  .out small, .in small { display:block; text-align:right; margin-top:2px; font-size:10.5px; color:rgba(255,255,255,.6); }
+  .in small { color:#8A8F9C; }
+  .in { align-self:flex-start; width:84%; padding:11px 12px 9px; border-radius:18px 18px 18px 5px; background:#fff; color:var(--ink); box-shadow:0 1px 1px rgba(0,0,0,.08);
+    display:flex; flex-direction:column; gap:8px; font-size:14px; line-height:1.4; }
+  .in .ok { display:flex; align-items:center; gap:6px; font-weight:700; color:var(--green-d); }
+  .rows { display:flex; flex-direction:column; gap:3px; font-size:13px; }
+  .rows span { display:flex; justify-content:space-between; gap:8px; } .rows em { font-style:normal; color:var(--muted); }
+  .owes { display:flex; justify-content:space-between; padding:6px 8px; border-radius:8px; background:#FEF3C7; color:#92400E; font-size:13px; font-weight:700; }
+  .qbtns { display:flex; gap:6px; } .qbtns span { flex:1; height:30px; padding:0 4px; white-space:nowrap; border-radius:8px; background:#F1F5F9; color:#1E293B; font-size:11px; font-weight:600;
+    display:flex; align-items:center; justify-content:center; }
+  .linkbox { display:flex; flex-direction:column; gap:4px; padding:8px 9px; border-radius:10px; background:#F4F6FB; border:1px solid #E2E8F0; font-size:12px; }
+  .linkbox b { color:var(--green-d); overflow-wrap:anywhere; } .linkbox i { color:var(--muted); }
+  .paid { align-self:flex-start; width:88%; display:flex; gap:10px; align-items:flex-start; padding:11px 12px; border-radius:18px 18px 18px 5px;
+    background:#ECFDF5; border:1px solid #A7F3D0; color:#064E3B; font-size:12.5px; }
+  .paid .tick { width:30px; height:30px; border-radius:50%; background:var(--green); color:#fff; display:flex; align-items:center; justify-content:center; flex:none; }
+  .paid b { display:block; font-size:14.5px; color:var(--green-d); }
+  .typing-dots { align-self:flex-start; display:flex; gap:5px; padding:13px 15px; border-radius:18px 18px 18px 5px; background:#fff; }
+  .typing-dots i { width:7px; height:7px; border-radius:50%; background:var(--muted); animation:dot 1.2s infinite; }
+  .typing-dots i:nth-child(2) { animation-delay:.15s; } .typing-dots i:nth-child(3) { animation-delay:.3s; }
+  .compose { flex:none; display:flex; align-items:center; gap:10px; padding:8px 12px 30px; background:rgba(247,246,241,.96); border-top:.5px solid rgba(0,0,0,.12); color:var(--green); }
+  .compose span { flex:1; height:34px; border-radius:17px; background:#fff; border:.5px solid rgba(0,0,0,.16); display:flex; align-items:center; padding:0 14px; font-size:15px; color:#9AA0AC; }
+  .home-bar { position:absolute; bottom:8px; left:50%; margin-left:-67px; width:134px; height:5px; border-radius:3px; background:#0A0A0A; z-index:6; }
+  .shine { position:absolute; inset:0; pointer-events:none; z-index:7; border-radius:52px; overflow:hidden;
+    background:linear-gradient(125deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,.05) 26%,rgba(255,255,255,0) 42%); }
+  .shine i { position:absolute; top:-20%; left:0; width:34%; height:140%; background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.16),rgba(255,255,255,0)); }
+  .float-card { position:absolute; z-index:10; display:flex; align-items:center; gap:12px; padding:14px 18px 14px 14px; border-radius:18px;
+    background:rgba(255,255,255,.9); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border:1px solid var(--line); box-shadow:0 24px 48px -18px rgba(18,30,66,.35); }
+  .float-card.sales { top:120px; right:-4px; } .float-card.tab { bottom:150px; left:-8px; }
+  .float-card .ic { width:42px; height:42px; border-radius:12px; background:#D1FAE5; color:var(--green-d); display:flex; align-items:center; justify-content:center; }
+  .float-card .km { width:40px; height:40px; border-radius:50%; background:var(--ink); color:#fff; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:700; }
+  .float-card small { display:block; font-size:12px; font-weight:600; color:var(--muted); }
+  .float-card strong { font-size:20px; font-weight:800; letter-spacing:-.02em; }
+  .tabline { display:flex; align-items:center; gap:7px; font-size:15px; font-weight:700; }
+  .tabline i { width:8px; height:8px; border-radius:50%; }
+  [data-step] { display:none; }
+  [data-step].on { display:flex; }
+
+  /* Ticker */
+  .ticker-band { background:var(--ink); color:#DCE1FF; overflow:hidden; border-top:1px solid rgba(255,255,255,.06); }
+  .ticker { display:flex; width:max-content; gap:48px; padding:18px 0; font-size:14px; font-weight:600; letter-spacing:.02em; white-space:nowrap; }
+  .dotsep { color:var(--mint); }
+
+  /* Sections */
+  .sec { padding:112px 24px; }
+  .sec-inner { display:flex; flex-direction:column; gap:56px; }
+  .eyebrow { font-size:12px; font-weight:700; letter-spacing:.14em; color:var(--green-d); }
+  h2 { margin:0; font-size:clamp(2rem,2.4vw + 1rem,2.8rem); line-height:1.1; font-weight:800; letter-spacing:-.03em; }
+  .center-head { max-width:640px; margin:0 auto; text-align:center; display:flex; flex-direction:column; gap:14px; }
+  .center-head p { margin:0; font-size:17px; line-height:1.6; color:var(--text); }
+  .grid3 { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); gap:24px; }
+  .grid-f { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr)); gap:20px; }
+  .card { display:flex; flex-direction:column; gap:14px; padding:28px; border-radius:20px; background:#fff; border:1px solid var(--line); }
+  .card h3 { margin:0; font-size:20px; font-weight:700; letter-spacing:-.015em; }
+  .card p { margin:0; font-size:15px; line-height:1.6; color:var(--text); }
+  .steps .card { background:var(--paper); }
+  .steps .card h3 { margin-top:6px; font-size:21px; }
+  .num { width:48px; height:48px; border-radius:12px; background:var(--ink); color:var(--mint); display:flex; align-items:center; justify-content:center; font-size:18px; font-weight:800; }
+  .bub { margin-top:auto; align-self:flex-end; max-width:90%; padding:9px 13px; border-radius:16px 16px 4px 16px; background:var(--ink-2); color:#fff; font-size:14px; }
+  .bub.bot { align-self:flex-start; border-radius:16px 16px 16px 4px; background:#fff; color:var(--ink); border:1px solid var(--line); font-weight:600; margin-top:0; }
+  .bubs { margin-top:auto; display:flex; flex-direction:column; gap:8px; } .bubs .bub { margin-top:0; }
+  .tile { width:48px; height:48px; border-radius:12px; display:flex; align-items:center; justify-content:center; }
+  .tile-amber { background:#FEF3C7; color:#B45309; } .tile-mint { background:rgba(78,222,163,.16); color:var(--mint); }
+  .tile-blue { background:#DBEAFE; color:#1D4ED8; } .tile-violet { background:#EDE9FE; color:#6D28D9; }
+  .tile-rose { background:#FFE4E6; color:#BE123C; } .tile-green { background:#D1FAE5; color:var(--green-d); }
+  .foot { margin-top:auto; padding-top:14px; border-top:1px solid #EEF1F6; display:flex; justify-content:space-between; gap:12px; font-size:13px; color:var(--muted); }
+  .foot .good { font-weight:700; color:var(--green-d); text-align:right; }
+  .foot .mono { font-weight:600; color:var(--ink); font-family:ui-monospace,Menlo,monospace; overflow-wrap:anywhere; text-align:right; }
+  .card.dark-card { color:#fff; border-color:var(--ink); background-color:var(--ink);
+    background-image:repeating-linear-gradient(180deg,transparent 0 35px,rgba(255,255,255,.045) 35px 36px); } .dark-card p { color:#C7CEEA; }
+  .dark-card .foot { border-top-color:rgba(255,255,255,.12); color:#C7CEEA; } .dark-card .foot .good { color:var(--mint); }
+  .feat-head { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:20px 48px; padding-left:24px; }
+  .feat-head > div { display:flex; flex-direction:column; gap:12px; max-width:620px; }
+  .feat-head p { margin:0; max-width:420px; font-size:16px; line-height:1.6; color:var(--text); }
+  .lift { transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s ease,border-color .3s ease; }
+  .lift:hover { transform:translateY(-5px); box-shadow:0 22px 44px -16px rgba(18,30,66,.22); border-color:rgba(5,150,105,.45); }
+  .lift-icon { transition:transform .3s cubic-bezier(.2,.8,.2,1); } .lift:hover .lift-icon { transform:rotate(-6deg) scale(1.08); }
+
+  /* Pricing */
+  .price-row { display:flex; flex-wrap:wrap; gap:24px; align-items:stretch; }
+  .plan { flex:7 1 460px; min-width:0; position:relative; overflow:hidden; display:flex; flex-direction:column; gap:28px; padding:40px; border-radius:28px; color:#fff;
+    box-shadow:0 40px 80px -40px rgba(18,30,66,.7); }
+  .plan::before { content:""; position:absolute; right:-80px; top:-80px; width:280px; height:280px; border-radius:50%; background:radial-gradient(closest-side,rgba(16,185,129,.35),rgba(16,185,129,0)); }
+  .plan > * { position:relative; }
+  .plan-top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }
+  .badge { padding:6px 12px; border-radius:999px; background:var(--mint-l); color:#002113; font-size:12px; font-weight:700; letter-spacing:.06em; }
+  .locked { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color:var(--mint-l); }
+  .amount { display:flex; align-items:baseline; gap:10px; }
+  .amount b { font-size:clamp(3.2rem,4vw + 1rem,4.5rem); font-weight:800; letter-spacing:-.04em; line-height:1; }
+  .amount span { font-size:18px; color:#AEB8E0; }
+  .trial { font-size:14px; color:var(--mint-l); }
+  .plan ul { list-style:none; margin:0; padding:26px 0 0; border-top:1px solid rgba(255,255,255,.12); display:flex; flex-direction:column; gap:14px; font-size:16px; }
+  .plan li { display:flex; gap:12px; align-items:flex-start; } .plan li svg { flex:none; color:var(--mint); }
+  .btn-plan { margin-top:auto; justify-content:center; min-height:56px; font-size:16px; background:var(--green-l); }
+  .side-cards { flex:5 1 340px; min-width:0; display:flex; flex-direction:column; gap:24px; }
+  .side-cards .card { flex:1; background:var(--paper); border-radius:24px; gap:12px; }
+  .side-cards h3 { font-size:19px; } .side-cards .t { display:flex; align-items:center; gap:12px; }
+  .side-cards .tile { width:42px; height:42px; }
+  .tag { margin-top:auto; padding:10px 12px; border-radius:10px; background:#fff; border:1px solid var(--line); font-size:13px; font-weight:600; color:var(--green-d); }
+  .tag.plain { padding:0; background:none; border:0; color:var(--ink); font-weight:700; }
+
+  /* FAQ */
+  .faq { max-width:820px; margin:0 auto; display:flex; flex-direction:column; gap:48px; }
+  .faq-list { display:flex; flex-direction:column; gap:12px; }
+  details { border-radius:16px; background:#fff; border:1px solid var(--line-2); transition:border-color .25s,box-shadow .25s; }
+  details[open] { border-color:rgba(5,150,105,.45); box-shadow:0 12px 30px -18px rgba(18,30,66,.25); }
+  summary { list-style:none; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:22px 24px; font-size:18px; font-weight:700; }
+  summary::-webkit-details-marker { display:none; }
+  .chev { flex:none; color:var(--muted); transition:transform .3s cubic-bezier(.2,.8,.2,1); } details[open] .chev { transform:rotate(180deg); }
+  details p { margin:0; padding:0 24px 22px; font-size:15px; line-height:1.7; color:var(--text); }
+
+  /* Final call + footer */
+  .final { position:relative; overflow:hidden; color:#fff; }
+  .final::before { content:""; position:absolute; left:50%; top:50%; width:760px; height:760px; margin:-380px 0 0 -380px; border-radius:50%;
+    background:radial-gradient(closest-side,rgba(16,185,129,.22),rgba(16,185,129,0)); }
+  .final-inner { position:relative; max-width:760px; margin:0 auto; text-align:center; display:flex; flex-direction:column; align-items:center; gap:22px; }
+  .final .bubble-ic { width:64px; height:64px; border-radius:18px; background:var(--green-l); color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 20px 40px -14px rgba(16,185,129,.7); }
+  .final h2 { font-size:clamp(2.2rem,3vw + 1rem,3.4rem); line-height:1.08; letter-spacing:-.035em; }
+  .final p { margin:0; max-width:560px; font-size:18px; line-height:1.6; color:#C7CEEA; }
+  .btn-final { min-height:58px; padding:0 30px; border-radius:14px; font-size:17px; gap:12px; background:var(--green-l); box-shadow:0 20px 40px -16px rgba(16,185,129,.8); }
+  .final .points { display:flex; flex-wrap:wrap; justify-content:center; gap:10px 24px; font-size:14px; color:#AEB8E0; }
+  footer { background:#000623; color:#C7CEEA; padding:64px 24px 40px; }
+  .foot-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:32px; padding-bottom:40px; border-bottom:1px solid rgba(255,255,255,.1); }
+  .foot-grid > div { display:flex; flex-direction:column; gap:12px; font-size:14px; }
+  .foot-grid .brand { color:#fff; } .foot-grid .brand-mark { width:32px; height:32px; border-radius:9px; background:#fff; color:var(--green); }
+  .foot-grid .brand b { font-size:19px; }
+  .foot-grid p { margin:0; line-height:1.6; max-width:320px; }
+  .foot-grid h4 { margin:0; font-size:12px; font-weight:700; letter-spacing:.1em; color:var(--mint-l); }
+  .foot-grid a { color:#C7CEEA; text-decoration:none; } .foot-grid a:hover { color:#fff; }
+  .copy { padding-top:40px; font-size:13px; color:#9AA3C7; }
+
+  /* Motion */
+  @keyframes rise { from { opacity:0; transform:translateY(22px); } to { opacity:1; transform:none; } }
+  .rise { animation:rise .9s cubic-bezier(.2,.8,.2,1) both; }
+  .d1{animation-delay:.08s}.d2{animation-delay:.18s}.d3{animation-delay:.3s}.d4{animation-delay:.42s}.d5{animation-delay:.55s}.d6{animation-delay:.7s}
+  @keyframes phoneIn { from { opacity:0; transform:translateY(60px) scale(.94); } to { opacity:1; transform:none; } }
+  .phone-in { animation:phoneIn 1.2s .25s cubic-bezier(.16,1,.3,1) both; }
+  @keyframes draw { from { stroke-dashoffset:300; } to { stroke-dashoffset:0; } }
+  .draw { stroke-dasharray:300; animation:draw 1.2s .9s cubic-bezier(.6,0,.2,1) both; }
+  @keyframes float { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-12px); } }
+  .float { animation:float 6.5s ease-in-out infinite; } .float-b { animation:float 7s ease-in-out -2.4s infinite; } .float-c { animation:float 8s ease-in-out -4.6s infinite; }
+  @keyframes floorPulse { 0%,100% { transform:scale(1); opacity:.5; } 50% { transform:scale(.86); opacity:.32; } }
+  .floor { animation:floorPulse 6.5s ease-in-out infinite; }
+  @keyframes sweep { 0%,70% { transform:translateX(-140%) rotate(18deg); } 100% { transform:translateX(240%) rotate(18deg); } }
+  .shine i { animation:sweep 9s cubic-bezier(.5,0,.3,1) 2s infinite; }
+  @keyframes msgIn { from { opacity:0; transform:translateY(12px) scale(.94); } to { opacity:1; transform:none; } }
+  [data-step].on { animation:msgIn .45s cubic-bezier(.2,.9,.25,1.2) both; }
+  @keyframes dot { 0%,60%,100% { transform:translateY(0); opacity:.35; } 30% { transform:translateY(-4px); opacity:1; } }
+  @keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(16,185,129,.55); } 100% { box-shadow:0 0 0 10px rgba(16,185,129,0); } }
+  .live { animation:pulse 1.8s ease-out infinite; }
+  @keyframes ticker { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+  .ticker { animation:ticker 32s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
+
+  @media (max-width:600px) {
+    .hide-sm { display:none !important; }
+    .stage { zoom:.8; }
+    .sec { padding-top:72px; padding-bottom:72px; }
+    .hero-copy, .feat-head { padding-left:0; }
+    .plan { padding:28px; }
+    .btn-nav { padding:0 14px; }
   }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
-  body {
-    margin: 0; background: var(--ground); color: var(--ink);
-    font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  }
-  a { color: inherit; }
-  .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1rem; }
-  header.top { display: flex; align-items: center; justify-content: space-between; padding: 1rem 0; }
-  .mark { font-weight: 800; font-size: 1.125rem; letter-spacing: -0.01em; text-decoration: none; }
-  .mark span { border-bottom: 3px solid var(--gold); }
-  .btn {
-    display: inline-block; padding: 0.875rem 1.375rem; border-radius: 0.5rem; font-weight: 700; text-decoration: none;
-    background: var(--btn); color: var(--btn-text); text-align: center;
-  }
-  .btn.small { padding: 0.5rem 0.875rem; font-size: 0.9375rem; }
-  .btn.off { opacity: 0.55; }
-  .btn:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
-
-  .hero { display: grid; gap: 2.5rem; padding: 2rem 0 3.5rem; align-items: center; }
-  @media (min-width: 52rem) { .hero { grid-template-columns: 1.1fr 0.9fr; padding: 4rem 0 5rem; } }
-  h1 { font-size: clamp(2.125rem, 6vw, 3.5rem); line-height: 1.05; letter-spacing: -0.03em; margin: 0 0 1rem; }
-  h1 em { font-style: normal; box-shadow: inset 0 -0.18em 0 var(--gold); }
-  .lede { font-size: 1.1875rem; color: var(--ink-soft); margin: 0 0 1.75rem; max-width: 34rem; }
-  .under { margin: 0.75rem 0 0; color: var(--ink-soft); font-size: 0.9375rem; }
-
-  /* A WhatsApp chat, drawn in CSS: what using it actually looks like. */
-  .chat {
-    background: var(--chat); border-radius: 1.25rem; padding: 1rem; display: flex; flex-direction: column; gap: 0.625rem;
-    box-shadow: 0 1px 2px rgba(30, 42, 85, 0.12), 0 12px 32px rgba(30, 42, 85, 0.12); max-width: 26rem; justify-self: center; width: 100%;
-    font-size: 0.9375rem; line-height: 1.4;
-  }
-  .msg { max-width: 85%; padding: 0.5rem 0.75rem; border-radius: 0.75rem; white-space: pre-line; }
-  .me { align-self: flex-end; background: var(--bubble-me); border-top-right-radius: 0.25rem; }
-  .bot { align-self: flex-start; background: var(--bubble-bot); border-top-left-radius: 0.25rem; }
-  .bot b { font-weight: 700; }
-  .chips { display: flex; gap: 0.375rem; flex-wrap: wrap; margin-top: 0.5rem; }
-  .chips span { border: 1px solid var(--rule); border-radius: 1rem; padding: 0.125rem 0.625rem; font-size: 0.8125rem; color: var(--ink-soft); }
-  .paid { color: var(--stamp); font-weight: 700; }
-
-  section.band { padding: 3.5rem 0; }
-  section.band.paper { background: var(--paper); }
-  h2 { font-size: clamp(1.625rem, 4vw, 2.25rem); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 0.5rem; }
-  .sub { color: var(--ink-soft); margin: 0 0 2rem; max-width: 40rem; }
-
-  .steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 1.25rem; counter-reset: s; }
-  @media (min-width: 52rem) { .steps { grid-template-columns: repeat(3, 1fr); } }
-  .steps li { counter-increment: s; padding-top: 0.25rem; }
-  .steps li::before {
-    content: counter(s); display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%;
-    background: var(--btn); color: var(--btn-text); font-weight: 800; margin-bottom: 0.625rem;
-  }
-  .steps h3, .grid h3 { margin: 0 0 0.25rem; font-size: 1.0625rem; }
-  .steps p, .grid p { margin: 0; color: var(--ink-soft); }
-  code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--ground); padding: 0.0625rem 0.3125rem; border-radius: 0.25rem; }
-  .paper code { background: var(--ground); }
-
-  .grid { display: grid; gap: 1.75rem 2rem; }
-  @media (min-width: 40rem) { .grid { grid-template-columns: repeat(2, 1fr); } }
-  @media (min-width: 60rem) { .grid { grid-template-columns: repeat(3, 1fr); } }
-  .grid > div { border-top: 2px solid var(--ink); padding-top: 0.875rem; }
-
-  .price { display: grid; gap: 1.5rem; }
-  @media (min-width: 52rem) { .price { grid-template-columns: 1fr 1fr; align-items: start; } }
-  .card { background: var(--paper); border-radius: 0.75rem; padding: 1.5rem; border: 1px solid var(--rule); }
-  .amount { font-size: 2.75rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
-  .amount small { font-size: 1rem; font-weight: 600; color: var(--ink-soft); letter-spacing: 0; }
-  .tag { display: inline-block; font-size: 0.8125rem; font-weight: 700; color: var(--gold); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.5rem; }
-  .card ul { padding-left: 1.125rem; margin: 1rem 0 1.5rem; }
-  .card li + li { margin-top: 0.25rem; }
-  .card .btn { width: 100%; }
-
-  details { border-top: 1px solid var(--rule); padding: 1rem 0; }
-  details:last-of-type { border-bottom: 1px solid var(--rule); }
-  summary { cursor: pointer; font-weight: 700; }
-  details p { margin: 0.5rem 0 0; color: var(--ink-soft); }
-  footer { padding: 2.5rem 0 3rem; color: var(--ink-soft); font-size: 0.9375rem; }
-  .end { text-align: center; }
-  .end .btn { margin-top: 0.5rem; }
 </style></head><body>
-<div class="wrap">
-  <header class="top">
-    <a class="mark" href="/"><span>Shop</span> Ledger</a>
-    ${cta('Start free', 'btn small')}
-  </header>
 
-  <main>
-    <section class="hero">
-      <div>
-        <h1>Your shop's books, kept in <em>WhatsApp</em>.</h1>
-        <p class="lede">Type what you sold the way you'd tell a friend. Shop Ledger records it, keeps track of who owes you, and lets customers pay by MoMo, with every payment written down for you.</p>
-        ${cta('Start free on WhatsApp')}
-        <p class="under">${price !== null ? '14 days free. ' : ''}No app to download. No forms.</p>
-      </div>
-      <div class="chat" aria-label="Example chat with Shop Ledger">
-        <div class="msg me">sold 3 jollof to Kwame credit</div>
-        <div class="msg bot"><b>Sale #231 recorded</b>
-Amount: GHS 90.00
-Customer: Kwame
-Kwame now owes: GHS 90.00<div class="chips"><span>Undo</span><span>Today's report</span></div></div>
-        <div class="msg me">REMIND Kwame</div>
-        <div class="msg bot">Tap to send Kwame a polite reminder with a MoMo pay link 👇</div>
-        <div class="msg bot"><span class="paid">✅ Kwame paid GHS 90.00</span> (MoMo). Payment recorded. All paid up.</div>
-      </div>
-    </section>
-  </main>
-</div>
+<header><div class="wrap">
+  <a class="brand" href="#top"><span class="brand-mark">${svg(ICON.book + '<path d="M9 7.5h6M9 11h4"/>', 20, ' stroke-width="1.9"')}</span><b class="display">Shop Ledger</b></a>
+  <nav aria-label="Main"><a href="#how-it-works">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav>
+  ${cta('Start on WhatsApp', 'btn-green btn-nav', svg(ICON.chat, 18))}
+</div></header>
 
-<section class="band paper">
-  <div class="wrap">
-    <h2>Three steps, all in the chat</h2>
-    <p class="sub">If you can send a WhatsApp message, you can keep proper records.</p>
-    <ol class="steps">
-      <li><h3>Say hi and name your shop</h3><p>Tap Start, send the message, tell the bot your shop's name. That's your account.</p></li>
-      <li><h3>Type sales as they happen</h3><p><code>sold 2 jollof to Ama credit</code>. It learns your prices, products and customers as you go.</p></li>
-      <li><h3>Get paid and see where you stand</h3><p>Send customers a pay link or your shop page. Ask <code>REPORT</code> any time for today, this month or any dates.</p></li>
-    </ol>
-  </div>
-</section>
-
-<section class="band">
-  <div class="wrap">
-    <h2>What it does for you</h2>
-    <p class="sub">The things that usually get lost between the chat, the MoMo SMS and the exercise book.</p>
-    <div class="grid">
-      <div><h3>Who owes you, and for how long</h3><p>Credit sales add up per customer, oldest first. One tap sends a polite reminder with a pay link.</p></div>
-      <div><h3>MoMo payments that record themselves</h3><p>Customers pay by MoMo or card through your link. The sale, the stock and their number are saved before you've even looked.</p></div>
-      <div><h3>Your own shop page</h3><p>Everything you sell, with prices, on one link for your status or Instagram bio. Customers order and pay; you get their address.</p></div>
-      <div><h3>End-of-day cash check</h3><p>Count the cash and MoMo, send <code>CLOSE 820</code>, and see straight away if anything is short.</p></div>
-      <div><h3>Reports and statements</h3><p>Today, this week, last month or any dates. A PDF statement of every transaction when you need one.</p></div>
-      <div><h3>What needs attention</h3><p>Overdue debts, broken promises to pay, a short till, deliveries still waiting, all at the top of your report.</p></div>
+<main>
+<section id="top" class="hero ledger-bg"><div class="wrap hero-grid">
+  <div class="hero-copy">
+    <span class="pill rise d1 display"><span class="live"></span>MADE FOR SHOPS IN GHANA</span>
+    <h1 class="display rise d2 text-balance">Your shop's books, <span class="green">kept in </span><span class="hl">WhatsApp.<svg viewBox="0 0 300 14" preserveAspectRatio="none" aria-hidden="true"><path class="draw" d="M3 9 C 70 2, 180 2, 297 8" fill="none" stroke="#F59E0B" stroke-width="4" stroke-linecap="round"/></svg></span></h1>
+    <p class="lede rise d3 pretty">Type what you sold the way you'd tell a friend. Shop Ledger records it, keeps track of who owes you, and lets customers pay by MoMo — with every payment written down for you.</p>
+    <div class="cta-row rise d4">
+      ${cta('Start free on WhatsApp', 'btn-indigo btn-hero', `<span class="wa">${svg(ICON.chat)}</span>`, svg(ICON.arrow, 18))}
+      <span class="note">${svg(ICON.check, 18)}<span>Setup: <strong>two messages</strong></span></span>
     </div>
-  </div>
-</section>
-
-<section class="band paper" id="pricing">
-  <div class="wrap">
-    <h2>Simple pricing</h2>
-    <p class="sub">Try everything free for 14 days. Pay monthly by MoMo after that; stop whenever you like.</p>
-    <div class="price">
-      <div class="card">
-        <span class="tag">Founding sellers</span>
-        <div class="amount">${price !== null ? money(price) : 'Free'} ${price !== null ? '<small>/ month</small>' : '<small>while we launch</small>'}</div>
-        <ul>
-          <li>Everything included: records, debts, reminders, reports, statements</li>
-          <li>Payment links and your shop page</li>
-          <li>Your price is kept for a year</li>
-          <li>Stop paying and you can still read and export your records</li>
-        </ul>
-        ${cta('Start your free trial')}
-      </div>
-      <div>
-        <h3>When customers pay online</h3>
-        <p class="sub" style="margin-bottom:1rem">You get your full price. The customer pays a ${fee}% service fee on top, shown clearly before they pay. Cash and your own MoMo sales cost nothing extra.</p>
-        <h3>Want help setting up?</h3>
-        <p class="sub">We can load your products, prices and the debts you're already owed, so you start with a complete book. Just ask in the chat.</p>
+    <p class="small rise d5">${price !== null ? '14 days free · ' : ''}No app to download · No passwords or forms</p>
+    <div class="works rise d6">
+      <p class="display">TAKE PAYMENTS BY</p>
+      <div class="chips">
+        <span><i style="background:#FBBF24"></i>MTN MoMo</span><span><i style="background:#E11D48"></i>Telecel Cash</span>
+        <span><i style="background:#3B82F6"></i>AT Money</span><span>${svg(ICON.lock, 15, ' stroke-width="2.2"')}Payments by Paystack</span>
       </div>
     </div>
   </div>
-</section>
 
-<section class="band">
-  <div class="wrap">
-    <h2>Questions</h2>
-    <details><summary>Do I need to install anything?</summary><p>No. It all happens in the WhatsApp you already use, on any phone.</p></details>
-    <details><summary>Who can see my records?</summary><p>Only you, from your own WhatsApp number. Customers only see the payment page for what they're buying.</p></details>
-    <details><summary>Where does customers' money go?</summary><p>Straight to your own MoMo or bank account, through Paystack. Shop Ledger never holds your money.</p></details>
-    <details><summary>What if I stop paying?</summary><p>Your records stay. You can still see reports, statements and who owes you; only recording new things waits until you renew.</p></details>
-    <details><summary>I made a mistake. Can I fix it?</summary><p>Yes. Tap Undo under any record, or send EDIT with the right details.</p></details>
+  <div class="stage" aria-hidden="true">
+    <div class="glow"></div><div class="floor"></div>
+    <div class="phone-in"><div class="float"><div class="tilt">
+      <div class="phone">
+        <span class="side l" style="top:132px;height:30px"></span><span class="side l" style="top:192px;height:58px"></span>
+        <span class="side l" style="top:264px;height:58px"></span><span class="side r" style="top:220px;height:92px"></span>
+        <div class="bezel"><div class="screen">
+          <div class="island"></div>
+          <div class="status"><span>9:41</span><span>●●●</span></div>
+          <div class="chat-head">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+            <span class="avatar">${svg(ICON.book, 18)}</span>
+            <span class="who"><b>Shop Ledger</b><span id="st">online</span></span>
+          </div>
+          <div class="chat">
+            <div class="day">Today</div>
+            <div class="out on" data-step="1">sold 3 jollof to Kwame credit<small>10:42</small></div>
+            <div class="typing-dots" data-step="2"><i></i><i></i><i></i></div>
+            <div class="in on" data-step="3">
+              <span class="ok">${svg(ICON.check, 16, ' stroke-width="2.4"')}Sale #231 recorded</span>
+              <span class="rows"><span><em>Product</em><b>jollof x3</b></span><span><em>Amount</em><b>GHS 90.00</b></span><span><em>Customer</em><b>Kwame</b></span></span>
+              <span class="owes"><span>Kwame now owes</span><span>GHS 90.00</span></span>
+              <span class="qbtns"><span>Undo</span><span>Receipt</span><span>Today's report</span></span>
+              <small>10:42</small>
+            </div>
+            <div class="out on" data-step="4">REMIND Kwame<small>11:15</small></div>
+            <div class="typing-dots" data-step="5"><i></i><i></i><i></i></div>
+            <div class="in on" data-step="6">
+              <span>Reminder for Kwame, with a MoMo pay link. Tap to send it:</span>
+              <span class="linkbox"><b>${v(host)}/p/k8Fq2Lw9xA</b><i>"Hello Kwame, a friendly reminder that GHS 90.00 is still outstanding…"</i></span>
+              <small>11:15</small>
+            </div>
+            <div class="typing-dots" data-step="7"><i></i><i></i><i></i></div>
+            <div class="paid on" data-step="8">
+              <span class="tick">${svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 16, ' stroke-width="3"')}</span>
+              <span><b>Kwame paid GHS 90.00</b>of what he owes (MoMo)<br><strong>All paid up.</strong></span>
+            </div>
+          </div>
+          <div class="compose">${svg('<path d="M12 5v14M5 12h14"/>', 24)}<span>Message</span></div>
+          <span class="home-bar"></span>
+          <div class="shine"><i></i></div>
+        </div></div>
+      </div>
+    </div></div></div>
+    <div class="float-card sales hide-sm float-b">
+      <span class="ic">${svg('<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>', 22, ' stroke-width="2.2"')}</span>
+      <span><small>Today's sales</small><strong class="display" id="sales">GHS 1,360.00</strong></span>
+    </div>
+    <div class="float-card tab hide-sm float-c">
+      <span class="km">KM</span>
+      <span><small>Kwame's tab</small><span class="tabline" id="tab"><i style="background:#10B981"></i><span style="color:#047857">Settled</span></span></span>
+    </div>
   </div>
-</section>
+</div></section>
 
-<section class="band paper end">
-  <div class="wrap">
-    <h2>Start keeping proper books today</h2>
-    <p class="sub" style="margin-left:auto;margin-right:auto">It takes one message.</p>
-    ${cta('Start free on WhatsApp')}
+<div class="ticker-band" aria-hidden="true"><div class="ticker">${tick}${tick}</div></div>
+
+<section id="how-it-works" class="sec" style="background:#fff"><div class="wrap sec-inner">
+  <div class="center-head">
+    <span class="eyebrow display">EFFORTLESS BOOKKEEPING</span>
+    <h2 class="display text-balance">Three steps, all in the chat</h2>
+    <p class="pretty">No dashboards, no logins to remember. If you can send a WhatsApp message, you already know how to use Shop Ledger.</p>
   </div>
-</section>
+  <div class="grid3 steps">
+    <div class="card lift"><span class="num display lift-icon">01</span><h3 class="display">Say hi and name your shop</h3>
+      <p class="pretty">Tap Start, send one WhatsApp message, and tell the bot your shop's name. No sign-up forms or passwords.</p>
+      <span class="bub">Mama Grace Provisions</span></div>
+    <div class="card lift"><span class="num display lift-icon">02</span><h3 class="display">Type sales as they happen</h3>
+      <p class="pretty">Just type naturally. It learns your prices, products and customer tabs as you go.</p>
+      <span class="bub">sold 5 bags rice paid cash</span></div>
+    <div class="card lift"><span class="num display lift-icon">03</span><h3 class="display">Get paid &amp; see where you stand</h3>
+      <p class="pretty">Send customers MoMo payment links. Type REPORT any time for today, this week, this month or any dates.</p>
+      <span class="bubs"><span class="bub">REPORT</span><span class="bub bot">Sales: GHS 2,120.00 (34)</span></span></div>
+  </div>
+</div></section>
 
-<div class="wrap"><footer>Shop Ledger · Made for shops and sellers in Ghana · Payments by Paystack</footer></div>
+<section id="features" class="sec ledger-bg"><div class="wrap sec-inner">
+  <div class="feat-head">
+    <div><span class="eyebrow display">BUILT FOR GHANA'S RETAIL PACE</span><h2 class="display text-balance">What it does for your business</h2></div>
+    <p class="pretty">Replaces the exercise book with a ledger that chases debts, records payments and adds everything up for you.</p>
+  </div>
+  <div class="grid-f">${features}</div>
+</div></section>
+
+<section id="pricing" class="sec" style="background:#fff"><div class="wrap sec-inner">
+  <div class="center-head">
+    <span class="eyebrow display">HONEST &amp; SIMPLE</span>
+    <h2 class="display text-balance">One price. No surprises.</h2>
+    <p class="pretty">No commission on your cash sales. Stop whenever you like.</p>
+  </div>
+  <div class="price-row">
+    <div class="plan ledger-dark">
+      <div class="plan-top"><span class="badge">FOUNDING SELLERS</span>${price !== null ? `<span class="locked">${svg(ICON.lock, 16)}Price kept for 1 year</span>` : ''}</div>
+      <div><div class="amount"><b class="display">${priceText}</b><span>${price !== null ? '/ month' : 'while we launch'}</span></div>
+        ${price !== null ? '<div class="trial">14 days free. No card needed to start.</div>' : ''}</div>
+      <ul>
+        <li>${svg(ICON.check, 22)}All bookkeeping features &amp; unlimited records</li>
+        <li>${svg(ICON.check, 22)}Debt tracking &amp; one-tap WhatsApp payment reminders</li>
+        <li>${svg(ICON.check, 22)}Payment links and your own shop page</li>
+        <li>${svg(ICON.check, 22)}Keep full read &amp; export access even if you pause</li>
+      </ul>
+      ${cta(price !== null ? 'Start 14-day free trial' : 'Start free on WhatsApp', 'btn-green btn-plan', svg(ICON.chat))}
+    </div>
+    <div class="side-cards">
+      <div class="card lift"><span class="t"><span class="tile tile-green lift-icon">${svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>', 22, ' stroke-width="1.9"')}</span><h3 class="display">When customers pay online</h3></span>
+        <p class="pretty">You get 100% of your price in your MoMo or bank account. A ${fee}% service fee is paid by the buyer, shown before they pay.</p>
+        <span class="tag">Cash and your own MoMo entries cost nothing extra</span></div>
+      <div class="card lift"><span class="t"><span class="tile tile-amber lift-icon">${svg('<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><path d="M4 14h3v5H5a1 1 0 0 1-1-1v-4zM20 14h-3v5h2a1 1 0 0 0 1-1v-4z"/>', 22, ' stroke-width="1.9"')}</span><h3 class="display">Setup help</h3></span>
+        <p class="pretty">Send us your products, prices and the debts you're already owed, and we'll load them so you start with a complete book.</p>
+        <span class="tag plain">Just ask in the chat</span></div>
+    </div>
+  </div>
+</div></section>
+
+<section id="faq" class="sec ledger-bg"><div class="faq">
+  <div class="center-head"><span class="eyebrow display">COMMON QUESTIONS</span><h2 class="display text-balance">Questions sellers ask us</h2></div>
+  <div class="faq-list">${faq}</div>
+</div></section>
+
+<section class="sec final ledger-dark"><div class="final-inner">
+  <span class="bubble-ic float">${svg(ICON.chat, 30)}</span>
+  <h2 class="display text-balance">Start keeping proper books today. It takes one message.</h2>
+  <p class="pretty">Know where every cedi went, from the WhatsApp you already use every day.</p>
+  ${cta('Start free on WhatsApp', 'btn-green btn-final', '', svg(ICON.arrow, 18))}
+  <div class="points">${price !== null ? '<span>14-day free trial</span>' : ''}<span>No card required</span><span>Nothing to install</span></div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <div class="foot-grid">
+    <div><span class="brand"><span class="brand-mark">${svg(ICON.book, 18)}</span><b class="display">Shop Ledger</b></span>
+      <p class="pretty">Bookkeeping, debt recovery and MoMo payments, right inside WhatsApp. Payments by Paystack.</p></div>
+    <div><h4 class="display">PRODUCT</h4><a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="#pricing">Pricing &amp; fees</a><a href="#faq">FAQ</a></div>
+    <div><h4 class="display">LEGAL</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a></div>
+  </div>
+  <div class="copy">© ${new Date().getFullYear()} Shop Ledger. Made for shops and sellers in Ghana.</div>
+</div></footer>
+
+<script>
+// Plays the phone's chat: sale, reminder, payment, then starts over. Without
+// this script (or with reduced motion) the finished chat simply shows.
+(function () {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var parts = document.querySelectorAll('[data-step]'), st = document.getElementById('st');
+  var sales = document.getElementById('sales'), tab = document.getElementById('tab');
+  var delays = [700, 1000, 1500, 2600, 1100, 1300, 2400, 1200, 4200], step = 0;
+  function show() {
+    var typing = step === 2 || step === 5 || step === 7;
+    parts.forEach(function (el) {
+      var n = +el.dataset.step, typingDot = el.classList.contains('typing-dots');
+      el.classList.toggle('on', typingDot ? n === step : n <= step);
+    });
+    st.textContent = typing ? 'typing…' : 'online';
+    st.className = typing ? 'typing' : '';
+    sales.textContent = step >= 8 ? 'GHS 1,450.00' : 'GHS 1,360.00';
+    var t = step >= 8 ? ['#10B981', '#047857', 'Settled'] : step >= 3 ? ['#F59E0B', '#92400E', 'GHS 90.00 owed'] : ['#94A3B8', '#5B6478', 'No open tab'];
+    tab.innerHTML = '<i style="background:' + t[0] + '"></i><span style="color:' + t[1] + '">' + t[2] + '</span>';
+    setTimeout(function () { step = step >= 8 ? 0 : step + 1; show(); }, delays[step] || 1200);
+  }
+  show();
+})();
+</script>
 </body></html>`;
 }

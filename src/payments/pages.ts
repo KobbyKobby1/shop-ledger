@@ -89,6 +89,7 @@ const layout = (title: string, body: string) => `<!doctype html>
   }
   button:active { transform: translateY(1px); }
   .fine { margin: 1rem 0 0; color: var(--ink-soft); font-size: 0.8125rem; line-height: 1.45; }
+  .fine a { color: inherit; }
 
   /* Paid: the same slip with an ink stamp in its own band at the top, clear of the amounts. */
   .slip.paid { padding-top: 4.25rem; }
@@ -140,6 +141,7 @@ const layout = (title: string, body: string) => `<!doctype html>
   .bar button { margin-top: 0; }
   .bar button[disabled] { opacity: 0.5; cursor: not-allowed; }
   .hint { margin: 0.5rem 0 0; text-align: center; color: var(--ink-soft); font-size: 0.8125rem; }
+  .hint a { color: inherit; }
 </style></head><body><main>${body}</main></body></html>`;
 
 /** What the customer is paying for, as the slip shows it. */
@@ -196,7 +198,7 @@ export function payPage(p: {
     ${p.error ? `<p class="error" role="alert">${v(p.error)}</p>` : ''}
     <button type="submit">Pay ${money(total)}</button>
   </form>
-  <p class="fine">You'll pay with Mobile Money or card on Paystack's secure page. Your name and number are shared with ${v(p.bill.shop)} only.</p>`);
+  <p class="fine">You'll pay with Mobile Money or card on Paystack's secure page. Your name and number are shared with ${v(p.bill.shop)} only. By paying you agree to the <a href="/terms">Terms</a>; see how we handle your details in the <a href="/privacy">Privacy Policy</a>.</p>`);
 }
 
 /** The slip again, stamped Paid: the customer's receipt. */
@@ -256,7 +258,7 @@ export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; qua
     <label for="note">Delivery address or note <span class="opt">(optional)</span></label>
     <textarea id="note" name="note" maxlength="200" placeholder="e.g. East Legon, near the Shell station">${v(p.note ?? '')}</textarea>
     ${p.error ? `<p class="error" role="alert">${v(p.error)}</p>` : ''}
-    <div class="bar"><button type="submit" id="go">Continue</button><p class="hint">You'll see the full price before paying.</p></div>
+    <div class="bar"><button type="submit" id="go">Continue</button><p class="hint">You'll see the full price before paying. <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p></div>
   </form>
   <script>
   (function () {

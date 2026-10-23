@@ -23,6 +23,7 @@ import { handlePlan, handleSubscribe } from './handlers/plan';
 import { handleShop } from './handlers/shop';
 import { ALLOWED_WHEN_EXPIRED, billingOn, formatDate, isLocked, planState, priceFor } from '../billing/plan';
 import { formatGHS } from './parser';
+import { publicUrl } from '../payments/links';
 import { CommandHandler, Reply, ReplyOption } from './types';
 
 const HANDLERS: Record<string, CommandHandler> = {
@@ -239,6 +240,8 @@ async function onboard(phone: string, text: string): Promise<string | Reply> {
   return [
     'Welcome to Shop Ledger 👋',
     'I keep your shop\'s records from WhatsApp: sales, debts, stock and MoMo payments, with reports whenever you ask.',
+    '',
+    `By continuing you agree to our terms (${publicUrl()}/terms) and privacy policy (${publicUrl()}/privacy).`,
     '',
     "What's your shop called?",
   ].join('\n');
