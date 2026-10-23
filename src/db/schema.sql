@@ -267,3 +267,12 @@ CREATE TABLE IF NOT EXISTS payment_link_items (
   quantity      NUMERIC(12,2) NOT NULL,
   unit_price    NUMERIC(12,2) NOT NULL
 );
+
+-- Checkouts are reused instead of opened again on every tap of Pay: the
+-- Paystack checkout address and when it was started (reused for 10 minutes
+-- with the same payer details). Shop-page orders are saved only at Pay; the
+-- same order from the same phone within 10 minutes (cart_key) reuses its link.
+ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS checkout_url TEXT;
+ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS checkout_at TIMESTAMPTZ;
+ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS cart_key TEXT;
+CREATE INDEX IF NOT EXISTS idx_payment_links_cart ON payment_links (business_id, cart_key);

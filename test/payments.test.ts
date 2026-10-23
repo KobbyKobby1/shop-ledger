@@ -19,7 +19,7 @@ assert.equal(channelName('card'), 'Card');
 // Anything a vendor or customer typed is escaped before it reaches the page.
 assert.equal(escapeHtml(`<script>alert("x")</script> & 'q'`), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;q&#39;');
 const bill = { shop: 'Ama <b>Kitchen</b>', lines: [{ what: '2 × jollof (large)', each: 'GHS 50.00 each', amount: 100 }], subtotal: 100, fee: 3 };
-const page = payPage({ code: 'abc', bill, name: '"><script>', error: 'Bad <input>' });
+const page = payPage({ action: '/p/abc', bill, name: '"><script>', error: 'Bad <input>' });
 assert.ok(!page.includes('<script>') && !page.includes('<b>Kitchen'), 'payment page escapes shop name, prefilled values and errors');
 // The breakdown: what goes to the shop, the service fee, and the total paid.
 assert.ok(page.includes('GHS 100.00') && page.includes('Service fee') && page.includes('GHS 3.00'), 'page shows the vendor price and the fee');
@@ -33,10 +33,10 @@ assert.equal(serviceFee(10), 0.5);
 assert.equal(serviceFee(33.33), 1);
 
 // A plan payment has no fee: the slip shows just the total.
-const plan = payPage({ code: 'p1', bill: { shop: 'Shop Ledger', lines: [{ what: 'Shop Ledger plan, 1 month', amount: 50 }], subtotal: 50, fee: 0 } });
+const plan = payPage({ action: '/p/p1', bill: { shop: 'Shop Ledger', lines: [{ what: 'Shop Ledger plan, 1 month', amount: 50 }], subtotal: 50, fee: 0 } });
 assert.ok(!plan.includes('Service fee') && plan.includes('Pay GHS 50.00'), 'no fee lines when the fee is 0');
 // A storefront order shows where to deliver.
-const order = payPage({ code: 'c1', bill: { ...bill, note: 'East Legon <near Shell>' } });
+const order = payPage({ action: '/p/c1', bill: { ...bill, note: 'East Legon <near Shell>' } });
 assert.ok(order.includes('Deliver to: East Legon &lt;near Shell&gt;'), 'delivery note shown, escaped');
 
 // The shop page: escaped names, a stepper per price, sold-out rows without one.

@@ -225,6 +225,25 @@ the promised day. The thresholds are constants in `src/reports/exceptions.ts`.
 - A one-off setup fee (loading a seller's products, prices and existing debts)
   is handled by hand for now; there's no command for it.
 
+### When things are saved, and the public forms
+
+- **A sale is recorded only when Paystack confirms the payment succeeded**:
+  its signed webhook, or a direct verify call when the customer returns,
+  must say `success` with the exact amount in GHS. Tapping Pay, leaving
+  Paystack's page, or a failed or abandoned payment records nothing.
+- The shop page's **Continue saves nothing**: it shows the slip priced from
+  the shop's list. The order is saved when the customer taps **Pay** (priced
+  again then), with their details.
+- Tapping Pay again within 10 minutes with the same details reuses the
+  checkout already open, so repeated taps don't start new Paystack
+  transactions. The same shop-page order from the same phone within 10
+  minutes reuses its order, and if it was already paid, shows the receipt
+  instead of charging twice.
+- A last-resort limit of 60 form submits per minute per internet address
+  (set high: many customers on Ghana's mobile networks share one address).
+  Behind Render or another proxy, set `TRUST_PROXY=1`.
+- Unfinished checkouts older than 30 days are deleted daily; debt links stay.
+
 ### Deleting an account, support, link previews
 
 - `DELETE ACCOUNT` explains what will be deleted, offers `EXPORT ALL` first,
@@ -521,7 +540,8 @@ public/og.png               — the link-preview image
     paystack.ts             — Paystack API calls and webhook signature check
     links.ts                — payment links (item, debt, shop order, plan); records a confirmed payment exactly once
     pages.ts, routes.ts     — the payment slip, shop page and receipt; the /paystack/webhook route
-    shop.ts                 — the shop page routes (/s/<slug>)
+    shop.ts                 — the shop page routes (/s/<slug>, /s/<slug>/pay)
+    limit.ts                — the per-address limit on the public forms
   whatsapp/
     client.ts               — sends replies, buttons, documents and templates
     notify.ts               — alerts to owners: normal message in the 24h window, template outside it

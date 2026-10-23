@@ -1,8 +1,9 @@
 import crypto from 'crypto';
 import express, { Request, Response, Router } from 'express';
 import { internationalPhone } from '../commands/parser';
-import { findLink, startPayment, completePayment, linkUrl, linkItems, itemText } from './links';
-import { initializeTransaction, isValidPaystackSignature, paystackConfigured, verifyTransaction } from './paystack';
+import { db } from '../db/pool';
+import { findLink, startPayment, completePayment, linkUrl, linkItems, itemText, CartItem } from './links';
+import { initializeTransaction, isValidPaystackSignature, paystackConfigured, serviceFee, verifyTransaction } from './paystack';
 import { Bill, payPage, receiptPage, messagePage } from './pages';
 
 export const paymentsRouter = Router();
@@ -28,12 +29,7 @@ async function billFor(link: Link): Promise<Bill> {
     return { shop: 'Shop Ledger', lines: [{ what: `${link.business_name}: Shop Ledger plan, 1 month`, amount }], subtotal: amount, fee, heading: 'Your plan' };
   }
   if (link.kind === 'cart') {
-    const lines = (await linkItems(link.id)).map((i) => ({
-      what: itemText(i),
-      each: i.quantity !== 1 ? `${money(i.unitPrice)} each` : undefined,
-      amount: Math.round(i.quantity * i.unitPrice * 100) / 100,
-    }));
-    return { shop: link.business_name, lines, subtotal: amount, fee, note: link.note ?? undefined, heading: 'Your order' };
+    return { ...cartBill(link.business_name, await linkItems(link.id), link.note), subtotal: amount, fee };
   }
   if (link.kind === 'debt') {
     return { shop: link.business_name, lines: [{ what: `What you owe ${link.business_name}`, amount }], subtotal: amount, fee };
@@ -46,6 +42,69 @@ async function billFor(link: Link): Promise<Bill> {
     subtotal: amount,
     fee,
   };
+}
+
+/** A shop-page order as the slip shows it, priced from its items. */
+export function cartBill(shop: string, items: CartItem[], note: string | null): Bill {
+  const lines = items.map((i) => ({
+    what: itemText(i),
+    each: i.quantity !== 1 ? `${money(i.unitPrice)} each` : undefined,
+    amount: Math.round(i.quantity * i.unitPrice * 100) / 100,
+  }));
+  const subtotal = Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+  return { shop, lines, subtotal, fee: serviceFee(subtotal), note: note ?? undefined, heading: 'Your order' };
+}
+
+/** The details typed on a payment form, checked. `error` says what to fix. */
+export function readPayer(body: Record<string, unknown> | undefined) {
+  const name = String(body?.name ?? '').trim().slice(0, 80);
+  const phoneTyped = String(body?.phone ?? '').trim().slice(0, 20);
+  const emailTyped = String(body?.email ?? '').trim().slice(0, 120);
+  const phone = internationalPhone(phoneTyped);
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTyped) ? emailTyped : null;
+  const error = !name
+    ? 'Enter your name.'
+    : !phone
+      ? 'Enter a phone number like 055 123 4567.'
+      : emailTyped && !email
+        ? 'That email address isn’t complete. Fix it or leave it empty.'
+        : null;
+  return { name, phoneTyped, emailTyped, phone, email, error };
+}
+
+/** How long tapping Pay again reuses the checkout already opened. */
+const REUSE_MINUTES = 10;
+
+/**
+ * The Paystack checkout address for this link and payer. Tapping Pay again
+ * within REUSE_MINUTES with the same details goes back to the checkout
+ * already open, so repeated taps don't each start a new Paystack
+ * transaction. Nothing is recorded here: a sale is recorded only when
+ * Paystack confirms the payment (completePayment).
+ */
+export async function beginCheckout(
+  link: Link,
+  payer: { name: string; phone: string; email: string | null }
+): Promise<string> {
+  const recent = link.checkout_url && link.checkout_at && Date.now() - new Date(link.checkout_at).getTime() < REUSE_MINUTES * 60_000;
+  const samePayer = link.payer_name === payer.name && link.payer_phone === payer.phone && (link.payer_email ?? null) === payer.email;
+  if (recent && samePayer) return link.checkout_url!;
+
+  // Each new attempt gets its own reference; only a confirmed one gets recorded.
+  const reference = `SL-${link.code}-${crypto.randomBytes(4).toString('hex')}`;
+  await startPayment(link.code, payer, reference);
+  const checkout = await initializeTransaction({
+    // Paystack requires an email; customers without one get a placeholder tied to their number.
+    email: payer.email ?? `${payer.phone}@customers.shopledger.app`,
+    totalGhs: parseFloat(link.amount) + parseFloat(link.fee),
+    feeGhs: parseFloat(link.fee),
+    subaccount: link.kind === 'subscription' ? null : link.subaccount,
+    reference,
+    callbackUrl: `${linkUrl(link.code)}/done`,
+    metadata: { link: link.code, shop: link.business_name },
+  });
+  await db.query('UPDATE payment_links SET checkout_url = $2, checkout_at = now() WHERE code = $1', [link.code, checkout.authorization_url]);
+  return checkout.authorization_url;
 }
 
 const notFound = (res: Response) =>
@@ -62,7 +121,7 @@ paymentsRouter.get('/p/:code', safe(async (req, res) => {
   const subscription = link.kind === 'subscription';
   const name = subscription ? link.business_name : (link.customer_name ?? link.payer_name ?? undefined);
   const phone = subscription ? link.owner_phone : (link.customer_phone ?? (link.kind === 'cart' ? link.payer_phone : null));
-  res.send(payPage({ code: link.code, bill: await billFor(link), name, phone: phone ? `+${phone}` : undefined, email: link.payer_email ?? undefined }));
+  res.send(payPage({ action: `/p/${link.code}`, bill: await billFor(link), name, phone: phone ? `+${phone}` : undefined, email: link.payer_email ?? undefined }));
 }));
 
 /** The form: check the details, then send the customer to Paystack's checkout. */
@@ -71,36 +130,18 @@ paymentsRouter.post('/p/:code', safe(async (req, res) => {
   if (!link) return notFound(res);
   if (link.status === 'paid') return receipt(res, link);
 
-  const name = String(req.body?.name ?? '').trim().slice(0, 80);
-  const phoneTyped = String(req.body?.phone ?? '').trim().slice(0, 20);
-  const emailTyped = String(req.body?.email ?? '').trim().slice(0, 120);
-  const phone = internationalPhone(phoneTyped);
-  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTyped) ? emailTyped : null;
+  const payer = readPayer(req.body);
   const bill = await billFor(link);
-  const again = (error: string) => res.status(400).send(payPage({ code: link.code, bill, name, phone: phoneTyped, email: emailTyped, error }));
-  if (!name) return again('Enter your name.');
-  if (!phone) return again('Enter a phone number like 055 123 4567.');
-  if (emailTyped && !email) return again('That email address isn’t complete. Fix it or leave it empty.');
+  const again = (error: string) =>
+    res.status(400).send(payPage({ action: `/p/${link.code}`, bill, name: payer.name, phone: payer.phoneTyped, email: payer.emailTyped, error }));
+  if (payer.error) return again(payer.error);
   // Vendors' money goes straight to their own account, so they must have set one.
   if (!paystackConfigured() || (link.kind !== 'subscription' && !link.subaccount)) {
     return again(`${link.business_name} hasn’t finished setting up payments yet. Pay them directly for now.`);
   }
 
-  // Each attempt gets its own reference; only a confirmed one gets recorded.
-  const reference = `SL-${link.code}-${crypto.randomBytes(4).toString('hex')}`;
   try {
-    await startPayment(link.code, { name, phone, email }, reference);
-    const checkout = await initializeTransaction({
-      // Paystack requires an email; customers without one get a placeholder tied to their number.
-      email: email ?? `${phone}@customers.shopledger.app`,
-      totalGhs: parseFloat(link.amount) + parseFloat(link.fee),
-      feeGhs: parseFloat(link.fee),
-      subaccount: link.kind === 'subscription' ? null : link.subaccount,
-      reference,
-      callbackUrl: `${linkUrl(link.code)}/done`,
-      metadata: { link: link.code, shop: link.business_name },
-    });
-    res.redirect(303, checkout.authorization_url);
+    res.redirect(303, await beginCheckout(link, { name: payer.name, phone: payer.phone!, email: payer.email }));
   } catch (err) {
     console.error('Starting payment failed:', err);
     again('Paystack didn’t respond. Try again in a minute.');

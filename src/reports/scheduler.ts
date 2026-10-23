@@ -103,9 +103,15 @@ export async function sendPlanReminders(now = new Date()): Promise<number> {
   return sent;
 }
 
-/** WhatsApp message ids are only needed while Meta might still retry: keep a week. */
+/**
+ * Daily tidy-up. WhatsApp message ids are only needed while Meta might still
+ * retry: keep a week. Unfinished checkouts (opened, never paid) older than 30
+ * days go too; they were never sales. Debt links stay, since a reminder the
+ * customer still has points at one.
+ */
 export async function pruneProcessedMessages(): Promise<void> {
   await db.query(`DELETE FROM processed_messages WHERE received_at < now() - interval '7 days'`);
+  await db.query(`DELETE FROM payment_links WHERE status = 'open' AND kind <> 'debt' AND created_at < now() - interval '30 days'`);
 }
 
 /** Checks for due summaries and plan reminders every minute, and prunes old message ids daily. */

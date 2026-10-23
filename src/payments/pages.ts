@@ -200,7 +200,10 @@ const slip = (b: Bill, stamp = false) => {
 };
 
 export function payPage(p: {
-  code: string;
+  /** Where the form posts: /p/<code> for a link, /s/<shop>/pay for a shop-page order. */
+  action: string;
+  /** Carried through the form unchanged (a shop-page order's quantities and note). */
+  hidden?: Record<string, string>;
   bill: Bill;
   name?: string;
   phone?: string;
@@ -212,7 +215,8 @@ export function payPage(p: {
   return layout(`Pay ${p.bill.shop}`, `
   <header class="shop"><h1>${v(p.bill.shop)}</h1><p>${v(p.bill.heading ?? 'Payment request')}</p></header>
   ${slip(p.bill)}
-  <form method="post" action="/p/${v(p.code)}" novalidate>
+  <form method="post" action="${v(p.action)}" novalidate>
+    ${Object.entries(p.hidden ?? {}).map(([k, val]) => `<input type="hidden" name="${v(k)}" value="${v(val)}">`).join('')}
     <h2>Your details</h2>
     <p class="why">So ${v(p.bill.shop)} knows who paid and can send your receipt.</p>
     <label for="name">Name</label>
@@ -224,7 +228,7 @@ export function payPage(p: {
     ${p.error ? `<p class="error" role="alert">${v(p.error)}</p>` : ''}
     <button type="submit">Pay ${money(total)}</button>
   </form>
-  <p class="fine">You'll pay with Mobile Money or card on Paystack's secure page. Your name and number are shared with ${v(p.bill.shop)} only. By paying you agree to the <a href="/terms">Terms</a>; see how we handle your details in the <a href="/privacy">Privacy Policy</a>.</p>`, previewTags({ title: `Pay ${p.bill.shop}`, description: `${money(total)} for ${p.bill.lines.map((l) => l.what).join(', ')}. Pay by Mobile Money or card.`, path: `/p/${p.code}` }));
+  <p class="fine">You'll pay with Mobile Money or card on Paystack's secure page. Your name and number are shared with ${v(p.bill.shop)} only. By paying you agree to the <a href="/terms">Terms</a>; see how we handle your details in the <a href="/privacy">Privacy Policy</a>.</p>`, previewTags({ title: `Pay ${p.bill.shop}`, description: `${money(total)} for ${p.bill.lines.map((l) => l.what).join(', ')}. Pay by Mobile Money or card.`, path: p.action }));
 }
 
 /** The slip again, stamped Paid: the customer's receipt. */

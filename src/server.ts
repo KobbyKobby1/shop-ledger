@@ -5,6 +5,7 @@ import { webhookRouter } from './whatsapp/webhook';
 import { startSummaryScheduler } from './reports/scheduler';
 import { paymentsRouter } from './payments/routes';
 import { shopRouter } from './payments/shop';
+import { postLimiter } from './payments/limit';
 import { landingPage } from './web/landing';
 import { privacyPage, termsPage } from './web/legal';
 import { devChatRouter } from './web/devchat';
@@ -12,6 +13,10 @@ import { devChatRouter } from './web/devchat';
 dotenv.config();
 
 const app = express();
+// Behind Render or another proxy, TRUST_PROXY=1 makes req.ip the visitor's
+// address (from X-Forwarded-For) rather than the proxy's. Leave it unset when
+// nothing sits in front of the app, or visitors could fake their address.
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
 // Keep the raw bytes too — the webhook signature is an HMAC of the exact body.
 app.use(
   express.json({
@@ -29,6 +34,9 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 // Meta calls this same path for both the GET verification handshake
 // and every POST'd incoming message.
 app.use('/webhook', webhookRouter);
+
+// A high per-address limit on the public forms; see payments/limit.ts.
+app.use(['/p', '/s'], postLimiter());
 
 // Customer payment pages (/p/<code>) and Paystack's webhook (/paystack/webhook).
 app.use(paymentsRouter);

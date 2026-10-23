@@ -28,6 +28,8 @@ export interface PaymentLink {
   status: 'open' | 'paid';
   paystack_reference: string | null;
   note: string | null; // storefront orders: where to deliver
+  checkout_url: string | null; // the Paystack checkout last opened, reused for a few minutes
+  checkout_at: Date | null;
 }
 
 /** One line of a storefront order. */
@@ -61,13 +63,37 @@ export async function createSaleLink(
   return code;
 }
 
-/** A storefront order: several items, paid in one go. Prices come from the shop's list, never the page. */
-export async function createCartLink(businessId: number, items: CartItem[], note: string | null): Promise<string> {
+/**
+ * Same shop, same items, same note, same phone = the same order. Lets a
+ * customer who taps Pay twice (or goes back and pays again) reuse one link.
+ */
+export const cartKey = (items: CartItem[], note: string | null, phone: string) =>
+  crypto
+    .createHash('sha256')
+    .update(JSON.stringify([phone, note ?? '', [...items].map((i) => [i.productId, i.label, i.quantity, i.unitPrice]).sort()]))
+    .digest('hex')
+    .slice(0, 32);
+
+/**
+ * A storefront order: several items, paid in one go. Prices come from the
+ * shop's list, never the page. Created only when the customer taps Pay (the
+ * shop page's Continue saves nothing); the same order from the same phone in
+ * the last 10 minutes reuses its link instead of making another.
+ */
+export async function cartLinkFor(businessId: number, items: CartItem[], note: string | null, phone: string): Promise<string> {
+  const key = cartKey(items, note, phone);
+  const { rows: open } = await db.query<{ code: string }>(
+    // A paid one counts too: Back + Pay again then shows the receipt, not a second charge.
+    `SELECT code FROM payment_links WHERE business_id = $1 AND cart_key = $2 AND status IN ('open', 'paid')
+     AND created_at > now() - interval '10 minutes' ORDER BY id DESC LIMIT 1`,
+    [businessId, key]
+  );
+  if (open[0]) return open[0].code;
   const code = newCode();
   const amount = Math.round(items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0) * 100) / 100;
   const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO payment_links (code, business_id, kind, amount, fee, note) VALUES ($1, $2, 'cart', $3, $4, $5) RETURNING id`,
-    [code, businessId, amount, serviceFee(amount), note]
+    `INSERT INTO payment_links (code, business_id, kind, amount, fee, note, cart_key) VALUES ($1, $2, 'cart', $3, $4, $5, $6) RETURNING id`,
+    [code, businessId, amount, serviceFee(amount), note, key]
   );
   for (const i of items) {
     await db.query(

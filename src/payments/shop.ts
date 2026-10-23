@@ -3,8 +3,9 @@ import { db } from '../db/pool';
 import { Business } from '../db/businesses';
 import { isLocked } from '../billing/plan';
 import { paystackConfigured } from './paystack';
-import { CartItem, createCartLink, publicUrl } from './links';
-import { messagePage, shopPage, ShopItem } from './pages';
+import { CartItem, cartLinkFor, findLink, publicUrl } from './links';
+import { messagePage, payPage, shopPage, ShopItem } from './pages';
+import { beginCheckout, cartBill, readPayer } from './routes';
 
 // The storefront: <PUBLIC_URL>/s/<slug>, the seller's own page to share in
 // their WhatsApp status, Instagram bio or ads. Customers pick quantities, see
@@ -101,24 +102,65 @@ shopRouter.get('/s/:slug', safe(async (req, res) => {
   res.send(shopPage({ shop: shop.name, slug: shop.slug!, items: await shopItems(shop.id) }));
 }));
 
-/** The order: priced from the shop's own list, then on to the payment slip. */
+/** The order in a shop-page form: priced from the shop's own list, never the page. */
+async function readOrder(shop: Business, body: Record<string, unknown>) {
+  const items = await shopItems(shop.id);
+  const picked = readQuantities(body);
+  const note = String(body?.note ?? '').trim().replace(/\s+/g, ' ').slice(0, 200) || null;
+  const order: CartItem[] = items
+    .filter((i) => picked[i.key] && !i.soldOut)
+    .map((i) => ({ productId: i.productId, productName: i.name, label: i.label, quantity: picked[i.key], unitPrice: i.price }));
+  // Carried through the slip's form so Pay sees the same order.
+  const hidden: Record<string, string> = Object.fromEntries(Object.entries(picked).map(([k, q]) => [k, String(q)]));
+  if (note) hidden.note = note;
+  return { items, picked, note, order, hidden };
+}
+
+/** Continue: show the slip with the items, fee and total. Nothing is saved yet. */
 shopRouter.post('/s/:slug', safe(async (req, res) => {
   const shop = await findShop(req.params.slug);
   if (!shop) return notFound(res);
   const closed = closedReason(shop);
   if (closed) return res.send(messagePage(shop.name, `${closed} Contact the seller directly for now.`));
 
-  const items = await shopItems(shop.id);
-  const picked = readQuantities(req.body);
-  const note = String(req.body?.note ?? '').trim().replace(/\s+/g, ' ').slice(0, 200) || null;
-  const order: CartItem[] = items
-    .filter((i) => picked[i.key] && !i.soldOut)
-    .map((i) => ({ productId: i.productId, productName: i.name, label: i.label, quantity: picked[i.key], unitPrice: i.price }));
+  const { items, picked, note, order, hidden } = await readOrder(shop, req.body);
   if (!order.length) {
     return res
       .status(400)
       .send(shopPage({ shop: shop.name, slug: shop.slug!, items, quantities: picked, note: note ?? undefined, error: 'Pick at least one thing to order.' }));
   }
-  const code = await createCartLink(shop.id, order, note);
-  res.redirect(303, `/p/${code}`);
+  res.send(payPage({ action: `/s/${shop.slug}/pay`, hidden, bill: cartBill(shop.name, order, note) }));
+}));
+
+/**
+ * Pay: the order is saved only now, with who is paying, and the customer goes
+ * to Paystack. Still no sale: that is recorded only when Paystack confirms the
+ * payment. The same order from the same phone in the last 10 minutes reuses
+ * its link and checkout.
+ */
+shopRouter.post('/s/:slug/pay', safe(async (req, res) => {
+  const shop = await findShop(req.params.slug);
+  if (!shop) return notFound(res);
+  const closed = closedReason(shop);
+  if (closed) return res.send(messagePage(shop.name, `${closed} Contact the seller directly for now.`));
+
+  const { items, picked, note, order, hidden } = await readOrder(shop, req.body);
+  // Prices or stock changed since Continue: back to the shop page with what they picked.
+  if (!order.length) {
+    return res.status(400).send(shopPage({ shop: shop.name, slug: shop.slug!, items, quantities: picked, note: note ?? undefined, error: 'Those items are no longer available. Pick again.' }));
+  }
+  const payer = readPayer(req.body);
+  const bill = cartBill(shop.name, order, note);
+  const again = (error: string) =>
+    res.status(400).send(payPage({ action: `/s/${shop.slug}/pay`, hidden, bill, name: payer.name, phone: payer.phoneTyped, email: payer.emailTyped, error }));
+  if (payer.error) return again(payer.error);
+
+  try {
+    const link = await findLink(await cartLinkFor(shop.id, order, note, payer.phone!));
+    if (link!.status === 'paid') return res.redirect(303, `/p/${link!.code}`);
+    res.redirect(303, await beginCheckout(link!, { name: payer.name, phone: payer.phone!, email: payer.email }));
+  } catch (err) {
+    console.error('Starting a shop-page payment failed:', err);
+    again('Paystack didn’t respond. Try again in a minute.');
+  }
 }));
