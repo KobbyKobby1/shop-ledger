@@ -5,15 +5,41 @@
 // lines of script for the running total; it works without them). Every value that came from
 // a vendor or customer is escaped before it goes into the page.
 
+/** The public address pages are served from (an ngrok URL in development). */
+export const publicUrl = () => (process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3000}`).replace(/\/$/, '');
+
+/**
+ * Link-preview tags (Open Graph), so a link shared on WhatsApp, Facebook or
+ * Instagram shows a title, a line of text and the Shop Ledger card image
+ * instead of a bare URL. The image must be an absolute URL to a PNG/JPG.
+ */
+export function previewTags(p: { title: string; description: string; path: string }): string {
+  const v = escapeHtml;
+  const base = publicUrl();
+  return `<meta property="og:type" content="website">
+<meta property="og:site_name" content="Shop Ledger">
+<meta property="og:title" content="${v(p.title)}">
+<meta property="og:description" content="${v(p.description)}">
+<meta property="og:url" content="${v(base + p.path)}">
+<meta property="og:image" content="${v(base)}/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Shop Ledger: your shop's books, kept in WhatsApp">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="description" content="${v(p.description)}">`;
+}
+
 export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 const money = (n: number) => `GHS ${n.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const layout = (title: string, body: string) => `<!doctype html>
+const layout = (title: string, body: string, head = '') => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${escapeHtml(title)}</title>
+${head}
 <style>
   :root {
     --ink: #1e2a55;        /* indigo dye: all text */
@@ -198,7 +224,7 @@ export function payPage(p: {
     ${p.error ? `<p class="error" role="alert">${v(p.error)}</p>` : ''}
     <button type="submit">Pay ${money(total)}</button>
   </form>
-  <p class="fine">You'll pay with Mobile Money or card on Paystack's secure page. Your name and number are shared with ${v(p.bill.shop)} only. By paying you agree to the <a href="/terms">Terms</a>; see how we handle your details in the <a href="/privacy">Privacy Policy</a>.</p>`);
+  <p class="fine">You'll pay with Mobile Money or card on Paystack's secure page. Your name and number are shared with ${v(p.bill.shop)} only. By paying you agree to the <a href="/terms">Terms</a>; see how we handle your details in the <a href="/privacy">Privacy Policy</a>.</p>`, previewTags({ title: `Pay ${p.bill.shop}`, description: `${money(total)} for ${p.bill.lines.map((l) => l.what).join(', ')}. Pay by Mobile Money or card.`, path: `/p/${p.code}` }));
 }
 
 /** The slip again, stamped Paid: the customer's receipt. */
@@ -286,5 +312,13 @@ export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; qua
     : `<section class="notice"><p>Nothing on sale here right now. Check back soon.</p></section>`;
   return layout(`${p.shop}`, `
   <header class="shop"><h1>${v(p.shop)}</h1><p>Order and pay with Mobile Money or card</p></header>
-  ${body}`);
+  ${body}`, previewTags({ title: p.shop, description: shopBlurb(p.items), path: `/s/${p.slug}` }));
+}
+
+/** "Order jollof, kelewele and waakye. Pay by MoMo or card." for the shop's link preview. */
+function shopBlurb(items: ShopItem[]): string {
+  const names = [...new Set(items.filter((i) => !i.soldOut).map((i) => i.name))];
+  if (!names.length) return 'Order online and pay by Mobile Money or card.';
+  const list = names.length <= 3 ? names.join(', ').replace(/, ([^,]*)$/, ' and $1') : `${names.slice(0, 3).join(', ')} and more`;
+  return `Order ${list}. Pay by Mobile Money or card.`;
 }

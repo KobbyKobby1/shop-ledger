@@ -64,6 +64,8 @@ Bot replies:  Sale #231 recorded
 | Undo | `UNDO` (or `UNDO SALE #12`) | `UNDO` |
 | Fix a record | `EDIT <new details>` (or `EDIT SALE #12 ...`) | `EDIT 150 \| Fried Rice` |
 | Help / menu | `HELP` (or `hi`, `menu`) | `HELP` |
+| Talk to a person | `SUPPORT` (or `HUMAN`, `CONTACT`) | `SUPPORT` |
+| Delete your account | `DELETE ACCOUNT`, then tap the confirm button | `DELETE ACCOUNT` |
 
 Only the first field or two of each command is required. To skip a middle
 field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
@@ -222,6 +224,22 @@ the promised day. The thresholds are constants in `src/reports/exceptions.ts`.
   nobody is ever locked out.
 - A one-off setup fee (loading a seller's products, prices and existing debts)
   is handled by hand for now; there's no command for it.
+
+### Deleting an account, support, link previews
+
+- `DELETE ACCOUNT` explains what will be deleted, offers `EXPORT ALL` first,
+  and sends a **[Yes, delete everything]** button that works once, for 10
+  minutes (a forwarded or old message can't delete anything). Confirming
+  deletes the shop and every record in it at once: every table hangs off
+  `businesses` with `ON DELETE CASCADE`.
+- `SUPPORT` gives the number of a person to talk to. Set `SUPPORT_WHATSAPP`
+  (a number someone answers, not the bot's) and `SUPPORT_EMAIL`; they also
+  appear in the home page footer and on the legal pages.
+- Links shared on WhatsApp, Facebook or Instagram show a preview: the home
+  page, each shop page ("Order jollof, kelewele and waakye…") and each payment
+  link ("GHS 103.00 for 2 × jollof…"), all with the card image
+  `public/og.png` (1200×630). Previews need `PUBLIC_URL` to be the real https
+  address.
 
 ### Privacy Policy and Terms
 
@@ -488,6 +506,7 @@ src/
     landing.ts              — the home page: what it does, pricing, Start on WhatsApp
     devchat.ts              — the chat simulator at /dev (DEV_CHAT=on, your computer only)
     legal.ts                — the Privacy Policy (/privacy) and Terms of Service (/terms)
+public/og.png               — the link-preview image
   billing/
     plan.ts                 — trial / paid / expired, price locking, what stays open when expired
   db/

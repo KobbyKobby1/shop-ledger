@@ -9,7 +9,8 @@ import { formatDate } from '../billing/plan';
 import { channelName, serviceFee, VerifiedTransaction } from './paystack';
 
 /** The public address payment pages are served from (an ngrok URL in development). */
-export const publicUrl = () => (process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3000}`).replace(/\/$/, '');
+export { publicUrl } from './pages';
+import { publicUrl } from './pages';
 export const linkUrl = (code: string) => `${publicUrl()}/p/${code}`;
 
 export interface PaymentLink {

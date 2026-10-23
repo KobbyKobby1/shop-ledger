@@ -1,6 +1,5 @@
 import { listPrice } from '../billing/plan';
-import { escapeHtml } from '../payments/pages';
-import { publicUrl } from '../payments/links';
+import { escapeHtml, previewTags, publicUrl } from '../payments/pages';
 
 // The public home page. Built from the design mockup ("ShopLedger — landing
 // page"): ledger-paper sections, an animated phone showing a real chat, a
@@ -14,6 +13,12 @@ import { publicUrl } from '../payments/links';
 export function startLink(): string | null {
   const number = (process.env.WHATSAPP_BOT_NUMBER ?? '').replace(/\D/g, '');
   return number ? `https://wa.me/${number}?text=${encodeURIComponent('Hi Shop Ledger, I want to start')}` : null;
+}
+
+/** wa.me link to a person (SUPPORT_WHATSAPP), not the bot, or null if not set. */
+export function supportLink(): string | null {
+  const number = (process.env.SUPPORT_WHATSAPP ?? '').replace(/\D/g, '');
+  return number ? `https://wa.me/${number}?text=${encodeURIComponent('Hi, I need help with Shop Ledger')}` : null;
 }
 
 const ICON = {
@@ -78,6 +83,8 @@ const TICKER = ['sold 5 bags rice paid cash', 'REPORT TODAY', 'sold 2 jollof to 
 
 export function landingPage(): string {
   const start = startLink();
+  const support = supportLink();
+  const email = process.env.SUPPORT_EMAIL?.trim();
   const price = listPrice();
   const fee = parseFloat(process.env.PLATFORM_FEE_PERCENT ?? '3');
   const host = publicUrl().replace(/^https?:\/\//, '');
@@ -106,7 +113,7 @@ export function landingPage(): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shop Ledger — your shop's books, kept in WhatsApp</title>
-<meta name="description" content="Record sales by chat, track who owes you, and get paid by MoMo with every payment recorded automatically. 14 days free.">
+${previewTags({ title: "Shop Ledger — your shop's books, kept in WhatsApp", description: `Record sales by chat, track who owes you, and get paid by MoMo with every payment recorded for you.${price !== null ? ' 14 days free.' : ''}`, path: '/' })}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
 <style>
@@ -530,7 +537,7 @@ export function landingPage(): string {
     <div><span class="brand"><span class="brand-mark">${svg(ICON.book, 18)}</span><b class="display">Shop Ledger</b></span>
       <p class="pretty">Bookkeeping, debt recovery and MoMo payments, right inside WhatsApp. Payments by Paystack.</p></div>
     <div><h4 class="display">PRODUCT</h4><a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="#pricing">Pricing &amp; fees</a><a href="#faq">FAQ</a></div>
-    <div><h4 class="display">LEGAL</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a></div>
+    <div><h4 class="display">LEGAL &amp; HELP</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a>${support ? `<a href="${v(support)}" rel="noopener">Talk to a person on WhatsApp</a>` : ''}${email ? `<a href="mailto:${v(email)}">${v(email)}</a>` : ''}</div>
   </div>
   <div class="copy">© ${new Date().getFullYear()} Shop Ledger. Made for shops and sellers in Ghana.</div>
 </div></footer>

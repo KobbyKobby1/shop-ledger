@@ -1,4 +1,5 @@
 import express from 'express';
+import path from 'path';
 import dotenv from 'dotenv';
 import { webhookRouter } from './whatsapp/webhook';
 import { startSummaryScheduler } from './reports/scheduler';
@@ -19,6 +20,9 @@ app.use(
     },
   })
 );
+
+// public/: the link-preview image (og.png). Same folder from src/ and from dist/.
+app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1d' }));
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 

@@ -21,6 +21,8 @@ import { handlePromise } from './handlers/promise';
 import { handleExceptions } from './handlers/exceptions';
 import { handlePlan, handleSubscribe } from './handlers/plan';
 import { handleShop } from './handlers/shop';
+import { handleDelete } from './handlers/delete';
+import { handleSupport } from './handlers/support';
 import { ALLOWED_WHEN_EXPIRED, billingOn, formatDate, isLocked, planState, priceFor } from '../billing/plan';
 import { formatGHS } from './parser';
 import { publicUrl } from '../payments/links';
@@ -53,6 +55,8 @@ const HANDLERS: Record<string, CommandHandler> = {
   PLAN: handlePlan,
   SUBSCRIBE: handleSubscribe,
   SHOP: handleShop,
+  DELETE: handleDelete,
+  SUPPORT: handleSupport,
   EDIT: handleEdit,
 };
 
@@ -129,6 +133,9 @@ const ALIASES: Record<string, string> = {
   PROMISED: 'PROMISE',
   RENEW: 'SUBSCRIBE',
   STORE: 'SHOP',
+  HUMAN: 'SUPPORT',
+  AGENT: 'SUPPORT',
+  CONTACT: 'SUPPORT',
   STOREFRONT: 'SHOP',
   STATEMENTS: 'STATEMENT',
   CSV: 'EXPORT',
@@ -171,7 +178,7 @@ End of day: CLOSE 820 (cash you counted)
 Reports: REPORT, REPORT MONTH, STATEMENT 1/9 - 30/9, EXPORT (Excel), SUMMARY
 Receipt for a customer: RECEIPT 231
 Mistakes: UNDO, or EDIT with the right details
-Your plan: PLAN`;
+Your plan: PLAN · A person: SUPPORT`;
 
 const HELP: Reply = { text: HELP_TEXT, options: MENU };
 

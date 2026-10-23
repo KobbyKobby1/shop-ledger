@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import assert from 'assert';
 import { isValidPaystackSignature, channelName, serviceFee } from '../src/payments/paystack';
-import { escapeHtml, payPage, receiptPage, shopPage } from '../src/payments/pages';
+import { escapeHtml, payPage, receiptPage, shopPage, previewTags } from '../src/payments/pages';
 
 // Paystack webhooks: HMAC-SHA512 of the raw body with the secret key.
 const key = 'sk_test_example';
@@ -51,5 +51,13 @@ const shop = shopPage({
 assert.ok(!shop.includes('<Kitchen>') && !shop.includes('<img>'), 'shop page escapes names');
 assert.ok(shop.includes('name="q1"') && !shop.includes('name="q2"'), 'sold-out items cannot be ordered');
 assert.ok(shop.includes('action="/s/ama-kitchen"'));
+
+// Link previews: absolute image URL, escaped text, a shop's own products in the description.
+process.env.PUBLIC_URL = 'https://shopledger.example';
+const tags = previewTags({ title: 'Ama "Kitchen"', description: '<b>x</b>', path: '/s/ama' });
+assert.ok(tags.includes('content="https://shopledger.example/og.png"'), 'preview image is an absolute URL');
+assert.ok(tags.includes('content="https://shopledger.example/s/ama"') && !tags.includes('<b>') && tags.includes('Ama &quot;Kitchen&quot;'), 'preview text escaped');
+assert.ok(shop.includes('og:description" content="Order jollof. Pay by Mobile Money or card."'), 'shop preview lists what is for sale (not sold-out items)');
+assert.ok(order.includes('og:title" content="Pay Ama &lt;b&gt;Kitchen&lt;/b&gt;"'), 'payment preview names the shop');
 
 console.log('ok - payments (webhook signature, page escaping)');

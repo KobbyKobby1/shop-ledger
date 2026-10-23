@@ -1,6 +1,6 @@
 import { escapeHtml } from '../payments/pages';
 import { listPrice } from '../billing/plan';
-import { startLink } from './landing';
+import { startLink, supportLink } from './landing';
 
 // The Privacy Policy (/privacy) and Terms of Service (/terms). Written to match
 // what the code actually does with people's data; change them together when
@@ -14,7 +14,7 @@ const contact = () => {
   const name = process.env.LEGAL_NAME?.trim() || 'Shop Ledger';
   const address = process.env.BUSINESS_ADDRESS?.trim();
   const email = process.env.SUPPORT_EMAIL?.trim();
-  const wa = startLink();
+  const wa = supportLink() ?? startLink();
   return { name, address, email, wa };
 };
 
@@ -145,7 +145,7 @@ export function privacyPage(): string {
         `<ul>
           <li>Your records stay for as long as you have an account, so your reports and statements stay complete. Records you undo or replace are kept, marked as undone, so there is a trail if a sale is ever disputed.</li>
           <li>If your plan lapses, your records stay and you can still read and export them.</li>
-          <li>When you ask us to close your account, we delete your records within 30 days, except what we must keep by law (for example payment records for tax and accounting).</li>
+          <li>You can delete your account any time by sending <strong>DELETE ACCOUNT</strong> to the bot and confirming. Your shop and all its records are deleted straight away. Payments already made stay in Paystack's own records, which the law requires them to keep. You can also ask us to do it for you; we do it within 30 days.</li>
           <li>WhatsApp message IDs, used to stop messages being recorded twice, are deleted after 7 days.</li>
         </ul>`,
       ],
@@ -155,7 +155,7 @@ export function privacyPage(): string {
         <ul>
           <li><strong>See your information.</strong> Shop owners can get everything any time: <strong>EXPORT ALL</strong> sends a file of every record, and <strong>STATEMENT</strong> a PDF.</li>
           <li><strong>Correct it.</strong> Use <strong>EDIT</strong> or <strong>UNDO</strong> in the chat, or ask us.</li>
-          <li><strong>Delete it</strong>, or close your account.</li>
+          <li><strong>Delete it</strong>, or close your account: send <strong>DELETE ACCOUNT</strong> to the bot.</li>
           <li><strong>Object</strong> to how we use it, or ask us to stop.</li>
         </ul>
         <p>To make a request, ${contactLine()}. We reply within 30 days. If you are unhappy with how we handled it, you can complain to Ghana's Data Protection Commission.</p>`,
@@ -253,7 +253,7 @@ export function termsPage(): string {
       ],
       [
         'Ending the agreement',
-        `<p>You can stop using Shop Ledger at any time, and ask us to close your account and delete your records (see our <a href="/privacy">Privacy Policy</a>). We may close an account that breaks these terms, or that has been unused and unpaid for over 12 months, after warning you on WhatsApp and giving you time to export your records.</p>`,
+        `<p>You can stop using Shop Ledger at any time, and delete your account and all its records by sending <strong>DELETE ACCOUNT</strong> to the bot (see our <a href="/privacy">Privacy Policy</a>). We may close an account that breaks these terms, or that has been unused and unpaid for over 12 months, after warning you on WhatsApp and giving you time to export your records.</p>`,
       ],
       [
         'Changes and law',
