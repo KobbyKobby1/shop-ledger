@@ -30,6 +30,13 @@ export function previewTags(p: { title: string; description: string; path: strin
 <meta name="description" content="${v(p.description)}">`;
 }
 
+/** Browser-tab, home-screen and manifest tags, the same on every page. */
+export const iconTags = () => `<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#121E42">`;
+
 export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -38,6 +45,7 @@ const money = (n: number) => `GHS ${n.toLocaleString('en-GH', { minimumFractionD
 const layout = (title: string, body: string, head = '') => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+${iconTags()}
 <title>${escapeHtml(title)}</title>
 ${head}
 <style>
@@ -168,7 +176,10 @@ ${head}
   .bar button[disabled] { opacity: 0.5; cursor: not-allowed; }
   .hint { margin: 0.5rem 0 0; text-align: center; color: var(--ink-soft); font-size: 0.8125rem; }
   .hint a { color: inherit; }
-</style></head><body><main>${body}</main></body></html>`;
+  .by { display: flex; align-items: center; justify-content: center; gap: 0.375rem; margin: 2.5rem 0 0;
+    color: var(--ink-soft); font-size: 0.8125rem; font-weight: 600; text-decoration: none; }
+  .by img { width: 1.125rem; height: 1.125rem; display: block; }
+</style></head><body><main>${body}<a class="by" href="/"><picture><source srcset="/brand/symbol-dark.svg" media="(prefers-color-scheme: dark)"><img src="/brand/symbol-colour.svg" alt="" width="18" height="18"></picture>Shop Ledger</a></main></body></html>`;
 
 /** What the customer is paying for, as the slip shows it. */
 export interface Bill {

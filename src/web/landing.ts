@@ -1,5 +1,5 @@
 import { listPrice } from '../billing/plan';
-import { escapeHtml, previewTags, publicUrl } from '../payments/pages';
+import { escapeHtml, iconTags, previewTags, publicUrl } from '../payments/pages';
 
 // The public home page. Built from the design mockup ("ShopLedger — landing
 // page"): ledger-paper sections, an animated phone showing a real chat, a
@@ -114,6 +114,7 @@ export function landingPage(): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shop Ledger — your shop's books, kept in WhatsApp</title>
 ${previewTags({ title: "Shop Ledger — your shop's books, kept in WhatsApp", description: `Record sales by chat, track who owes you, and get paid by MoMo with every payment recorded for you.${price !== null ? ' 14 days free.' : ''}`, path: '/' })}
+${iconTags()}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
 <style>
@@ -154,7 +155,8 @@ ${previewTags({ title: "Shop Ledger — your shop's books, kept in WhatsApp", de
     -webkit-backdrop-filter:saturate(160%) blur(14px); border-bottom:1px solid var(--line); }
   header .wrap { padding:14px 24px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
   .brand { display:flex; align-items:center; gap:10px; text-decoration:none; color:var(--ink); }
-  .brand-mark { width:36px; height:36px; border-radius:10px; background:var(--ink); color:var(--mint); display:flex; align-items:center; justify-content:center; }
+  .brand-mark { width:42px; height:42px; display:block; flex:none; }
+  .brand .led { color:var(--green); } .foot-grid .brand .led { color:var(--mint); }
   .brand b { font-size:20px; font-weight:800; letter-spacing:-.02em; white-space:nowrap; }
   .btn { white-space:nowrap; }
   nav { display:flex; align-items:center; gap:32px; font-size:15px; font-weight:500; }
@@ -206,7 +208,8 @@ ${previewTags({ title: "Shop Ledger — your shop's books, kept in WhatsApp", de
   .status { height:54px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:6px 30px 0 40px; color:#0A0A0A;
     font-size:16px; font-weight:600; position:relative; z-index:5; }
   .chat-head { flex:none; display:flex; align-items:center; gap:10px; padding:6px 14px 10px 8px; background:rgba(247,246,241,.94); border-bottom:.5px solid rgba(0,0,0,.14); }
-  .avatar { position:relative; width:38px; height:38px; border-radius:50%; background:var(--ink); color:var(--mint); display:flex; align-items:center; justify-content:center; flex:none; }
+  .avatar { position:relative; width:38px; height:38px; border-radius:50%; flex:none; }
+  .avatar img { width:38px; height:38px; border-radius:50%; display:block; }
   .avatar::after { content:""; position:absolute; right:0; bottom:0; width:10px; height:10px; border-radius:50%; background:var(--green-l); box-shadow:0 0 0 2px #F7F6F1; }
   .who { display:flex; flex-direction:column; flex:1; min-width:0; gap:1px; }
   .who b { font-size:16px; font-weight:600; color:#0A0A0A; }
@@ -338,7 +341,7 @@ ${previewTags({ title: "Shop Ledger — your shop's books, kept in WhatsApp", de
   footer { background:#000623; color:#C7CEEA; padding:64px 24px 40px; }
   .foot-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:32px; padding-bottom:40px; border-bottom:1px solid rgba(255,255,255,.1); }
   .foot-grid > div { display:flex; flex-direction:column; gap:12px; font-size:14px; }
-  .foot-grid .brand { color:#fff; } .foot-grid .brand-mark { width:32px; height:32px; border-radius:9px; background:#fff; color:var(--green); }
+  .foot-grid .brand { color:#fff; } .foot-grid .brand-mark { width:38px; height:38px; }
   .foot-grid .brand b { font-size:19px; }
   .foot-grid p { margin:0; line-height:1.6; max-width:320px; }
   .foot-grid h4 { margin:0; font-size:12px; font-weight:700; letter-spacing:.1em; color:var(--mint-l); }
@@ -379,7 +382,7 @@ ${previewTags({ title: "Shop Ledger — your shop's books, kept in WhatsApp", de
 </style></head><body>
 
 <header><div class="wrap">
-  <a class="brand" href="#top"><span class="brand-mark">${svg(ICON.book + '<path d="M9 7.5h6M9 11h4"/>', 20, ' stroke-width="1.9"')}</span><b class="display">Shop Ledger</b></a>
+  <a class="brand" href="#top"><img class="brand-mark" src="/brand/symbol-colour.svg" alt="" width="42" height="42"><b class="display">Shop <span class="led">Ledger</span></b></a>
   <nav aria-label="Main"><a href="#how-it-works">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav>
   ${cta('Start on WhatsApp', 'btn-green btn-nav', svg(ICON.chat, 18))}
 </div></header>
@@ -415,7 +418,7 @@ ${previewTags({ title: "Shop Ledger — your shop's books, kept in WhatsApp", de
           <div class="status"><span>9:41</span><span>●●●</span></div>
           <div class="chat-head">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
-            <span class="avatar">${svg(ICON.book, 18)}</span>
+            <span class="avatar"><img src="/brand/app-icon.svg" alt="" width="38" height="38"></span>
             <span class="who"><b>Shop Ledger</b><span id="st">online</span></span>
           </div>
           <div class="chat">
@@ -534,7 +537,7 @@ ${previewTags({ title: "Shop Ledger — your shop's books, kept in WhatsApp", de
 
 <footer><div class="wrap">
   <div class="foot-grid">
-    <div><span class="brand"><span class="brand-mark">${svg(ICON.book, 18)}</span><b class="display">Shop Ledger</b></span>
+    <div><span class="brand"><img class="brand-mark" src="/brand/symbol-dark.svg" alt="" width="38" height="38"><b class="display">Shop <span class="led">Ledger</span></b></span>
       <p class="pretty">Bookkeeping, debt recovery and MoMo payments, right inside WhatsApp. Payments by Paystack.</p></div>
     <div><h4 class="display">PRODUCT</h4><a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="#pricing">Pricing &amp; fees</a><a href="#faq">FAQ</a></div>
     <div><h4 class="display">LEGAL &amp; HELP</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a>${support ? `<a href="${v(support)}" rel="noopener">Talk to a person on WhatsApp</a>` : ''}${email ? `<a href="mailto:${v(email)}">${v(email)}</a>` : ''}</div>

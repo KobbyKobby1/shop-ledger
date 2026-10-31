@@ -525,7 +525,9 @@ src/
     landing.ts              — the home page: what it does, pricing, Start on WhatsApp
     devchat.ts              — the chat simulator at /dev (DEV_CHAT=on, your computer only)
     legal.ts                — the Privacy Policy (/privacy) and Terms of Service (/terms)
-public/og.png               — the link-preview image
+public/                     — files served as-is: og.png (link preview), favicon.svg/.ico,
+                              apple-touch-icon.png, site.webmanifest, brand/ (the
+                              symbol as SVG and PNG, app and home-screen icons)
   billing/
     plan.ts                 — trial / paid / expired, price locking, what stays open when expired
   db/

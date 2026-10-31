@@ -1,4 +1,4 @@
-import { escapeHtml } from '../payments/pages';
+import { escapeHtml, iconTags } from '../payments/pages';
 import { listPrice } from '../billing/plan';
 import { startLink, supportLink } from './landing';
 
@@ -44,6 +44,7 @@ function layout(title: string, intro: string, sections: [string, string][]): str
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} — Shop Ledger</title>
+${iconTags()}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap">
 <style>
@@ -57,7 +58,7 @@ function layout(title: string, intro: string, sections: [string, string][]): str
   header div, main, footer div { max-width:46rem; margin:0 auto; padding-left:16px; padding-right:16px; }
   header div { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-top:14px; padding-bottom:14px; }
   .brand { display:flex; align-items:center; gap:10px; text-decoration:none; color:var(--ink); font-weight:800; font-size:19px; white-space:nowrap; }
-  .mark { width:32px; height:32px; border-radius:9px; background:var(--ink); color:var(--mint); display:flex; align-items:center; justify-content:center; }
+  .mark { width:36px; height:36px; display:block; }
   header nav { display:flex; gap:20px; font-size:15px; } header nav a { color:var(--text); text-decoration:none; } header nav a[aria-current] { color:var(--ink); font-weight:600; }
   main { padding-top:48px; padding-bottom:64px; }
   h1 { margin:0 0 8px; font-size:clamp(2rem,3vw + 1rem,2.75rem); line-height:1.1; letter-spacing:-.03em; }
@@ -81,7 +82,7 @@ function layout(title: string, intro: string, sections: [string, string][]): str
   footer div { display:flex; flex-wrap:wrap; gap:8px 20px; } footer a { color:var(--muted); }
 </style></head><body>
 <header><div>
-  <a class="brand display" href="/"><span class="mark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg></span>Shop Ledger</a>
+  <a class="brand display" href="/"><img class="mark" src="/brand/symbol-colour.svg" alt="" width="36" height="36"><span>Shop <span style="color:var(--green)">Ledger</span></span></a>
   <nav aria-label="Legal"><a href="/privacy"${title.startsWith('Privacy') ? ' aria-current="page"' : ''}>Privacy</a><a href="/terms"${title.startsWith('Terms') ? ' aria-current="page"' : ''}>Terms</a></nav>
 </div></header>
 <main>

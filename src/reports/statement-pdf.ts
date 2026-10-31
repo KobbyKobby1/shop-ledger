@@ -1,4 +1,15 @@
 import PDFDocument from 'pdfkit';
+import fs from 'fs';
+import path from 'path';
+
+// The Shop Ledger symbol (PNG; pdfkit can't draw SVG). Same folder from src/ and dist/.
+const SYMBOL = (() => {
+  try {
+    return fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'brand', 'symbol-colour.png'));
+  } catch {
+    return null; // a missing file must never stop a statement or receipt
+  }
+})();
 import { DayRange, TIMEZONE, formatDay, formatRange, today } from '../commands/dates';
 import { Summary, Transaction, moneyReceived, moneyPaidOut } from './summary';
 
@@ -28,7 +39,13 @@ export function statementPdf(businessName: string, range: DayRange, s: Summary, 
   doc.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
 
-  doc.font('Helvetica-Bold').fontSize(18).text(businessName);
+  // Shop Ledger's mark, small, top right; the business name leads.
+  if (SYMBOL) {
+    doc.image(SYMBOL, 555 - 26, 36, { width: 26, height: 26 });
+    doc.font('Helvetica-Bold').fontSize(7).fillColor('#121E42').text('Shop Ledger', 440, 64, { width: 115, align: 'right' }).fillColor('black');
+    doc.x = 40; doc.y = 40;
+  }
+  doc.font('Helvetica-Bold').fontSize(18).text(businessName, 40, 40, { width: 380 });
   doc.font('Helvetica').fontSize(12).text(`Statement: ${formatRange(range.from, range.to)}`);
   doc.fontSize(9).fillColor('#666').text(`Generated ${formatDay(today())} · amounts in GHS`).fillColor('black');
   doc.moveDown();

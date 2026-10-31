@@ -1,4 +1,15 @@
 import PDFDocument from 'pdfkit';
+import fs from 'fs';
+import path from 'path';
+
+// The Shop Ledger symbol (PNG; pdfkit can't draw SVG). Same folder from src/ and dist/.
+const SYMBOL = (() => {
+  try {
+    return fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'brand', 'symbol-colour.png'));
+  } catch {
+    return null; // a missing file must never stop a statement or receipt
+  }
+})();
 import { db } from '../db/pool';
 import { TIMEZONE } from '../commands/dates';
 
@@ -64,7 +75,7 @@ const GOLD = '#c9890a';
 export function receiptPdf(r: Receipt): Promise<Buffer> {
   const W = 300;
   const M = 24;
-  const H = 250 + r.lines.length * 22 + (r.reference ? 14 : 0);
+  const H = 262 + r.lines.length * 22 + (r.reference ? 14 : 0);
   const doc = new PDFDocument({ size: [W, H], margin: M, info: { Title: `${r.shop} receipt ${r.number}` } });
   const chunks: Buffer[] = [];
   doc.on('data', (c: Buffer) => chunks.push(c));
@@ -109,7 +120,14 @@ export function receiptPdf(r: Receipt): Promise<Buffer> {
   if (r.customer) doc.text(`Customer: ${r.customer}`, M);
   if (r.reference) doc.text(`Payment reference: ${r.reference}`, M);
   doc.moveDown(1.2).fillColor(INK).fontSize(10).text('Thank you!', M, doc.y, { width: inner, align: 'center' });
-  doc.fontSize(7.5).fillColor(SOFT).text('Recorded with Shop Ledger', { width: inner, align: 'center' });
+  // The shop's name is the star of its receipt; ours stays small at the foot.
+  const foot = 'Recorded with Shop Ledger';
+  doc.fontSize(7.5).fillColor(SOFT);
+  const fw = doc.widthOfString(foot) + (SYMBOL ? 13 : 0);
+  const fx = M + (inner - fw) / 2;
+  const fy = doc.y + 2;
+  if (SYMBOL) doc.image(SYMBOL, fx, fy - 1.5, { width: 10, height: 10 });
+  doc.text(foot, fx + (SYMBOL ? 13 : 0), fy, { lineBreak: false });
 
   doc.end();
   return done;
