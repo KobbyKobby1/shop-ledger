@@ -7,11 +7,16 @@ const API = 'https://api.paystack.co';
 const secretKey = () => process.env.PAYSTACK_SECRET_KEY ?? '';
 export const paystackConfigured = () => secretKey().startsWith('sk_');
 
+// Give up on Paystack after this long rather than keeping a customer (or a
+// seller's PAYOUT, which runs inside a database transaction) waiting.
+const TIMEOUT_MS = 15_000;
+
 async function call<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: object): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method,
     headers: { Authorization: `Bearer ${secretKey()}`, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const json = (await res.json().catch(() => ({}))) as { status?: boolean; message?: string; data?: T };
   if (!res.ok || !json.status) throw new Error(`Paystack ${path} failed (${res.status}): ${json.message ?? 'no message'}`);

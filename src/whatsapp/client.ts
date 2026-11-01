@@ -94,15 +94,24 @@ function toDevOutbox(to: string, reply: Reply) {
 const GRAPH = () => `https://graph.facebook.com/${WHATSAPP_API_VERSION}/${WHATSAPP_PHONE_NUMBER_ID}`;
 const configured = () => Boolean(WHATSAPP_TOKEN && WHATSAPP_PHONE_NUMBER_ID);
 
-/** POSTs a message payload to Meta; logs (doesn't throw) on failure. Returns whether it was accepted. */
+// Give up on Meta after this long (a hung request would hold up the reply).
+const TIMEOUT_MS = 15_000;
+
+/** POSTs a message payload to Meta; logs (doesn't throw) on failure or timeout. Returns whether it was accepted. */
 async function post(to: string, payload: object): Promise<boolean> {
-  const res = await fetch(`${GRAPH()}/messages`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messaging_product: 'whatsapp', to, ...payload }),
-  });
-  if (!res.ok) console.error(`WhatsApp send failed (${res.status}): ${await res.text()}`);
-  return res.ok;
+  try {
+    const res = await fetch(`${GRAPH()}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', to, ...payload }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) console.error(`WhatsApp send failed (${res.status}): ${await res.text()}`);
+    return res.ok;
+  } catch (err) {
+    console.error('WhatsApp send failed (no answer from Meta):', err);
+    return false;
+  }
 }
 
 /** Uploads a file to Meta's media store and returns its id, for sending as a document. */
@@ -111,11 +120,18 @@ async function uploadMedia(data: Buffer, filename: string, mimeType: string): Pr
   form.append('messaging_product', 'whatsapp');
   form.append('type', mimeType);
   form.append('file', new Blob([data], { type: mimeType }), filename);
-  const res = await fetch(`${GRAPH()}/media`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
-    body: form,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${GRAPH()}/media`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+      body: form,
+      signal: AbortSignal.timeout(TIMEOUT_MS * 2), // files take longer
+    });
+  } catch (err) {
+    console.error('WhatsApp media upload failed (no answer from Meta):', err);
+    return null;
+  }
   if (!res.ok) {
     console.error(`WhatsApp media upload failed (${res.status}): ${await res.text()}`);
     return null;

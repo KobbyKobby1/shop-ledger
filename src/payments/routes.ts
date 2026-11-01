@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import express, { Request, Response, Router } from 'express';
 import { internationalPhone } from '../commands/parser';
 import { db } from '../db/pool';
-import { findLink, startPayment, completePayment, linkUrl, linkItems, itemText, CartItem } from './links';
+import { findLink, startPayment, completePayment, linkUrl, linkItems, itemText, linkCodeFromReference, CartItem } from './links';
 import { initializeTransaction, isValidPaystackSignature, paystackConfigured, serviceFee, verifyTransaction } from './paystack';
 import { Bill, payPage, receiptPage, messagePage } from './pages';
 
@@ -153,7 +153,8 @@ paymentsRouter.get('/p/:code/done', safe(async (req, res) => {
   const link = await findLink(req.params.code);
   if (!link) return notFound(res);
   const reference = String(req.query.reference ?? req.query.trxref ?? '');
-  if (link.status !== 'paid' && reference && reference === link.paystack_reference) {
+  // Any checkout of THIS link: the customer may return from an earlier one.
+  if (link.status !== 'paid' && reference && linkCodeFromReference(reference) === link.code) {
     try {
       await completePayment(await verifyTransaction(reference));
     } catch (err) {

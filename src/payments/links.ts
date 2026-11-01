@@ -5,6 +5,7 @@ import { getBalance } from '../db/credit';
 import { clearPromise } from '../db/promises';
 import { closestMatch, formatGHS, internationalPhone } from '../commands/parser';
 import { notifyOwner } from '../whatsapp/notify';
+import { sendWhatsAppMessage } from '../whatsapp/client';
 import { formatDate } from '../billing/plan';
 import { channelName, serviceFee, VerifiedTransaction } from './paystack';
 
@@ -61,6 +62,11 @@ export async function createSaleLink(
     [code, businessId, item.productId, item.productName, item.quantity, item.label, item.amount, serviceFee(item.amount)]
   );
   return code;
+}
+
+/** "SL-<code>-<hex>" (every checkout reference we create) -> the link's code, or null. */
+export function linkCodeFromReference(reference: string): string | null {
+  return reference.match(/^SL-([A-Za-z0-9]{10})-[0-9a-f]{8}$/)?.[1] ?? null;
 }
 
 /**
@@ -192,14 +198,38 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
   if (tx.status !== 'success') return 'rejected';
 
   const result = await withTransaction(async () => {
+    // Found by the checkout's own reference, or, for an EARLIER checkout of the
+    // same link (the customer went back, changed their details, then approved
+    // the first MoMo prompt), by the link code inside the reference.
     // FOR UPDATE: a second report waits here, then sees status 'paid' and stops.
+    const code = linkCodeFromReference(tx.reference);
     const { rows } = await db.query<PaymentLink & { payer_name: string; payer_phone: string; payer_email: string | null }>(
-      'SELECT * FROM payment_links WHERE paystack_reference = $1 FOR UPDATE',
-      [tx.reference]
+      'SELECT * FROM payment_links WHERE paystack_reference = $1 OR code = $2 ORDER BY (paystack_reference = $1) DESC LIMIT 1 FOR UPDATE',
+      [tx.reference, code]
     );
     const link = rows[0];
-    if (!link) return { outcome: 'rejected' as const };
-    if (link.status === 'paid') return { outcome: 'already' as const };
+    if (!link) {
+      console.error(`Payment ${tx.reference}: Paystack says it was paid, but it matches no payment link. Check the Paystack dashboard.`);
+      return { outcome: 'rejected' as const };
+    }
+    if (link.status === 'paid') {
+      if (link.paystack_reference === tx.reference) return { outcome: 'already' as const };
+      // Two different checkouts of one link were BOTH paid: record nothing new,
+      // and tell the seller so they can refund the second payment.
+      console.error(`Payment ${tx.reference}: link ${link.code} was already paid (${link.paystack_reference}). Customer paid twice.`);
+      const { rows: o } = await db.query<{ phone: string }>('SELECT owner_whatsapp_number AS phone FROM businesses WHERE id = $1', [link.business_id]);
+      return {
+        outcome: 'already' as const,
+        duplicate: {
+          ownerPhone: o[0].phone,
+          note: `⚠️ ${link.payer_name ?? 'A customer'} paid twice for the same order (${formatGHS(tx.amount / 100)} each). The first payment is recorded. Please refund the second one in your Paystack dashboard: reference ${tx.reference}.`,
+        },
+      };
+    }
+    // An earlier checkout was the one paid: keep its reference on the link.
+    if (link.paystack_reference !== tx.reference) {
+      await db.query('UPDATE payment_links SET paystack_reference = $2 WHERE id = $1', [link.id, tx.reference]);
+    }
     // The customer pays the vendor's price plus the service fee.
     const expected = Math.round((parseFloat(link.amount) + parseFloat(link.fee)) * 100);
     if (tx.currency !== 'GHS' || tx.amount !== expected) {
@@ -304,6 +334,9 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
 
   // Tell the vendor after the records are safely saved: a plain message inside
   // WhatsApp's 24h window, the approved template outside it.
+  if ('duplicate' in result && result.duplicate) {
+    await sendWhatsAppMessage(result.duplicate.ownerPhone, result.duplicate.note).catch((err) => console.error('Double-payment notice failed:', err));
+  }
   if (result.outcome === 'recorded') {
     const receipt = 'receiptFor' in result && result.receiptFor ? [{ id: `RECEIPT ${result.receiptFor}`, title: 'Send receipt' }] : undefined;
     await notifyOwner(result.ownerPhone!, { text: result.note!, options: receipt }, result.template!).catch((err) => console.error('Payment notice failed:', err));

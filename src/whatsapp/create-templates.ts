@@ -17,6 +17,7 @@ async function main() {
   for (const t of Object.values(TEMPLATES)) {
     const res = await fetch(`https://graph.facebook.com/${WHATSAPP_API_VERSION}/${WHATSAPP_BUSINESS_ACCOUNT_ID}/message_templates`, {
       method: 'POST',
+      signal: AbortSignal.timeout(30_000),
       headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: t.name,

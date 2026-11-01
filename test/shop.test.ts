@@ -37,4 +37,12 @@ const slip = payPage({ action: '/s/ama/pay', hidden: { q12: '2', note: '"><b>Osu
 assert.ok(slip.includes('action="/s/ama/pay"') && slip.includes('name="q12" value="2"'), 'quantities travel with the form');
 assert.ok(!slip.includes('"><b>'), 'hidden values escaped');
 
+// Every checkout reference carries its link's code, so a payment on an EARLIER
+// checkout of the same link is still found.
+const { linkCodeFromReference } = require('../src/payments/links');
+assert.equal(linkCodeFromReference('SL-k8Fq2Lw9xA-1a2b3c4d'), 'k8Fq2Lw9xA');
+assert.equal(linkCodeFromReference('SL-k8Fq2Lw9xA-zzzzzzzz'), null, 'not one of ours');
+assert.equal(linkCodeFromReference('T123456789'), null, 'a Paystack-made reference');
+assert.equal(linkCodeFromReference("SL-k8Fq2Lw9xA'--1a2b3c4d"), null, 'nothing odd gets through');
+
 console.log('ok - shop page helpers, order key, form limit');

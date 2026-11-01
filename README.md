@@ -250,6 +250,13 @@ the promised day. The thresholds are constants in `src/reports/exceptions.ts`.
   24 hours ago and still unpaid is checked with Paystack directly. If the
   customer did pay but both the webhook and their return to our page were
   missed, the sale is recorded then, with the same checks and only once.
+- **Any checkout of a link counts:** if a customer opens a checkout, goes
+  back and changes their details (a new checkout), then approves the first
+  MoMo prompt, that payment is still found through the link code inside its
+  reference and recorded. If both checkouts end up paid, only one sale is
+  recorded and the seller is told on WhatsApp to refund the other.
+- **Time limits:** calls to Paystack and WhatsApp give up after 15 seconds
+  (30 for file uploads) instead of keeping anyone waiting.
 - **The chat simulator only runs locally:** `DEV_CHAT=on` is ignored when
   `NODE_ENV=production` or `PUBLIC_URL` is a public address, so a forgotten
   setting can neither expose `/dev` nor silence WhatsApp on a live server.
