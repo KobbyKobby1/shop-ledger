@@ -32,4 +32,17 @@ assert.ok(isStaff('233209990000') && !isStaff('233550000000'));
 delete process.env.STAFF_WHATSAPP;
 assert.ok(!isStaff('233209990000'), 'nobody is staff when it is not set');
 
-console.log('ok - refund case numbers, seller alert, staff numbers');
+// Proof of being the customer: the case number and phone are NOT enough (the
+// seller has both). Only the private token or the second payment's reference.
+const { customerCanAct, MAX_FAILED_PROOFS } = require('../src/payments/cases');
+const kase = { customer_token: 'tok_abcdefghijklmnop', payment_reference: 'SL-k8Fq2Lw9xA-bbbbbbbb' };
+assert.ok(!customerCanAct(kase), 'nothing given: no');
+assert.ok(customerCanAct(kase, 'tok_abcdefghijklmnop'), 'the private token: yes');
+assert.ok(!customerCanAct(kase, 'tok_abcdefghijklmnoX'), 'a wrong token: no');
+assert.ok(customerCanAct(kase, undefined, ' SL-k8Fq2Lw9xA-bbbbbbbb '), 'the second payment reference: yes');
+assert.ok(!customerCanAct(kase, undefined, 'SL-k8Fq2Lw9xA-aaaaaaaa'), 'the FIRST payment reference (on the receipt the seller has): no');
+assert.ok(!customerCanAct(kase, undefined, 'SL-k8Fq2Lw9xA-bbbbbbbb', MAX_FAILED_PROOFS), 'after too many wrong guesses, references stop working');
+assert.ok(customerCanAct(kase, 'tok_abcdefghijklmnop', undefined, MAX_FAILED_PROOFS), '...but the private link still does');
+assert.ok(!customerCanAct({ ...kase, customer_token: null }, 'anything'), 'a case without a token accepts no token');
+
+console.log('ok - refund case numbers, seller alert, staff numbers, customer proof');

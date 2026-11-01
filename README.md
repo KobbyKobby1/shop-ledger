@@ -266,6 +266,13 @@ confirmed by Paystack), so nobody has to report or prove it:
   order, no refund), or confirm the refund arrived (or say it didn't).
   A double payment we didn't see can be claimed with its reference; it is
   checked with Paystack, never a screenshot.
+- **Only the customer can close or keep a case.** The case number and phone
+  number let anyone *see* a case, but the seller's alert contains both, so
+  "keep it" and "I received it" also need proof only the customer has: the
+  case's private link (shown only on the page they return to after paying)
+  or the second payment's reference (on their Paystack receipt; sellers'
+  views hide references). Ten wrong references lock references out for that
+  case; every attempt is logged with its address and browser.
 - **If the vendor doesn't act:** reminders after 1 and 2 days, then the case
   goes to staff after 3. A customer saying "not received" escalates at once.
   A vendor can't delete their account with an open case; staff can pause

@@ -187,6 +187,8 @@ ${head}
   .ok { color: var(--stamp); font-weight: 700; }
   .actions form + form { margin-top: 0.75rem; }
   .actions button { margin-top: 0; }
+  .actions label { margin-top: 0; }
+  .actions input { margin-bottom: 0.75rem; }
   button.quiet { background: transparent; color: var(--ink); border: 1px solid var(--rule); }
   .by { display: flex; align-items: center; justify-content: center; gap: 0.375rem; margin: 2.5rem 0 0;
     color: var(--ink-soft); font-size: 0.8125rem; font-weight: 600; text-decoration: none; }
@@ -375,19 +377,29 @@ export function helpPage(p: { q?: string; phone?: string; error?: string }): str
 export function caseCustomerPage(p: {
   code: string; shop: string; status: string; vendorShare: number; fee: number; total: number;
   createdAt: Date; vendorSentAt: Date | null; resolvedAt: Date | null; feeRefunded: boolean; phone: string; message?: string; justPaid?: boolean;
+  /** The case's private token, when the visitor has proven they are the customer. */
+  token?: string;
+  /** The private link to show the customer (right after paying). */
+  privateUrl?: string;
 }): string {
   const v = escapeHtml;
-  const hidden = `<input type="hidden" name="case" value="${v(p.code)}"><input type="hidden" name="phone" value="${v(p.phone)}">`;
-  const act = (action: string, label: string, quiet = false) =>
-    `<form method="post" action="/help/case">${hidden}<input type="hidden" name="action" value="${action}"><button type="submit"${quiet ? ' class="quiet"' : ''}>${label}</button></form>`;
+  const hidden = `<input type="hidden" name="case" value="${v(p.code)}"><input type="hidden" name="phone" value="${v(p.phone)}">${p.token ? `<input type="hidden" name="t" value="${v(p.token)}">` : ''}`;
+  // "Keep" and "received" would let a seller off the hook, and the seller knows the
+  // case number and the customer's phone. So without the private token, they ask for
+  // the second payment's reference (on the customer's Paystack receipt only).
+  const proof = p.token
+    ? ''
+    : `<label>Reference of your second payment <span class="opt">(on your Paystack receipt, starts with SL-)</span><input name="ref" required maxlength="40" placeholder="SL-..."></label>`;
+  const act = (action: string, label: string, quiet = false, needsProof = false) =>
+    `<form method="post" action="/help/case">${hidden}<input type="hidden" name="action" value="${action}">${needsProof ? proof : ''}<button type="submit"${quiet ? ' class="quiet"' : ''}>${label}</button></form>`;
   let what = '';
   let actions = '';
   if (p.status === 'awaiting_vendor') {
     what = `${v(p.shop)} has been asked to return <b>${money2(p.vendorShare)}</b> to you by Mobile Money, and Shop Ledger will refund the ${money2(p.fee)} service fee. Asked on ${dayText(p.createdAt)}.`;
-    actions = act('keep', 'I meant to buy it twice: keep it as a second order', true);
+    actions = act('keep', 'I meant to buy it twice: keep it as a second order', true, true);
   } else if (p.status === 'vendor_sent') {
     what = `${v(p.shop)} says it sent <b>${money2(p.vendorShare)}</b> back to you on ${dayText(p.vendorSentAt)}. Did you receive it?`;
-    actions = act('received', 'Yes, I received it') + act('not_received', 'No, it hasn’t arrived', true);
+    actions = act('received', 'Yes, I received it', false, true) + act('not_received', 'No, it hasn’t arrived', true);
   } else if (p.status === 'escalated') {
     what = `Shop Ledger staff are handling this personally and will make sure you're refunded. You don't need to do anything; we'll contact you on this number if we need you.`;
   } else if (p.status === 'resolved') {
@@ -405,6 +417,7 @@ export function caseCustomerPage(p: {
     ${p.message ? `<p class="ok" role="status">${v(p.message)}</p>` : ''}
   </section>
   <div class="actions">${actions}</div>
+  ${p.privateUrl ? `<p class="fine"><b>Save your private case link:</b> <a href="${v(p.privateUrl)}">${v(p.privateUrl)}</a>. Don't share it: it lets you manage this case.</p>` : ''}
   <p class="fine">Follow this case any time at <a href="/help?q=${v(p.code)}">/help</a> with case ${v(p.code)} and your phone number.</p>`);
 }
 

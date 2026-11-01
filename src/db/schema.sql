@@ -348,3 +348,8 @@ CREATE INDEX IF NOT EXISTS idx_case_events_case ON case_events (case_id, at);
 -- Staff can pause a seller's payment links and shop page (e.g. a refund they
 -- refuse to return); their records and everything else keep working.
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS payments_paused BOOLEAN NOT NULL DEFAULT false;
+-- A secret only the customer gets (on the page they return to after paying,
+-- never in the seller's alert). Needed to keep the payment as a second order
+-- or to confirm a refund arrived, so a seller who knows the case number and
+-- the customer's phone can't close their own case.
+ALTER TABLE refund_cases ADD COLUMN IF NOT EXISTS customer_token TEXT;

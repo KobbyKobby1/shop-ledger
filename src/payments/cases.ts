@@ -22,6 +22,7 @@ export interface RefundCase {
   original_reference: string | null;
   customer_name: string | null;
   customer_phone: string | null;
+  customer_token: string | null; // only the customer gets it; see customerCanAct
   total: string;
   vendor_share: string;
   fee: string;
@@ -101,10 +102,10 @@ export async function openCase(link: LinkRow, tx: VerifiedTransaction): Promise<
   let code = newCaseCode();
   for (let tries = 0; (await db.query('SELECT 1 FROM refund_cases WHERE code = $1', [code])).rows.length && tries < 5; tries++) code = newCaseCode();
   const { rows } = await db.query<RefundCase>(
-    `INSERT INTO refund_cases (code, business_id, link_id, payment_reference, original_reference, customer_name, customer_phone, total, vendor_share, fee, channel)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+    `INSERT INTO refund_cases (code, business_id, link_id, payment_reference, original_reference, customer_name, customer_phone, total, vendor_share, fee, channel, customer_token)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
     [code, link.business_id, link.id, tx.reference, link.paystack_reference, link.payer_name, internationalPhone(link.payer_phone) ?? link.payer_phone,
-     total, share, fee, channelName(tx.channel)]
+     total, share, fee, channelName(tx.channel), crypto.randomBytes(16).toString('base64url')]
   );
   const c = rows[0];
   await logEvent(c.id, 'system', `Second payment confirmed by Paystack: ${tx.reference}, ${formatGHS(total)} (${channelName(tx.channel)}). Order already paid by ${link.paystack_reference}.`);
@@ -187,6 +188,40 @@ export async function lookupForCustomer(
   if (cases[0]) return { case: (await caseByCode(cases[0].code))! };
   return { order: link };
 }
+
+/**
+ * Proof of being the customer, for the choices that would let a seller off
+ * the hook (keep it as a second order; the refund arrived). The phone number
+ * and case number are NOT enough: the seller's alert contains both. Accepted:
+ * the case's private token (only on the page the customer returns to after
+ * paying, and in the private link shown there) or the reference of the second
+ * payment (on the customer's Paystack receipt; never shown to the seller).
+ */
+export function customerCanAct(c: RefundCase, token?: string, reference?: string, failedAttempts = 0): boolean {
+  const same = (a: string, b: string) => {
+    const x = Buffer.from(a), y = Buffer.from(b);
+    return x.length === y.length && crypto.timingSafeEqual(x, y);
+  };
+  if (token && c.customer_token && same(token, c.customer_token)) return true;
+  // After repeated wrong guesses, only the private link works (stops guessing references).
+  if (failedAttempts >= MAX_FAILED_PROOFS) return false;
+  return Boolean(reference && same(reference.trim(), c.payment_reference));
+}
+
+/** Wrong references allowed per case before only the private link is accepted. */
+export const MAX_FAILED_PROOFS = 10;
+
+/** How many times someone tried to act on a case without valid proof. */
+export async function failedProofs(caseId: number): Promise<number> {
+  const { rows } = await db.query<{ n: string }>(
+    `SELECT count(*) AS n FROM case_events WHERE case_id = $1 AND actor = 'customer' AND event LIKE 'Refused:%'`,
+    [caseId]
+  );
+  return Number(rows[0].n);
+}
+
+/** The customer's private link to their case (works without a phone number). */
+export const privateCaseUrl = (c: RefundCase) => `${publicUrl()}/help/case/${c.code}?t=${c.customer_token}`;
 
 /** Refunds our service fee for a case (our own money), once. */
 export async function refundFee(c: RefundCase, actor: 'system' | 'staff'): Promise<boolean> {
@@ -332,7 +367,8 @@ export async function caseDetails(c: RefundCase, forStaff: boolean): Promise<str
     `Paid twice: ${formatGHS(parseFloat(c.total))} (${c.channel ?? '-'}) · to return: ${formatGHS(parseFloat(c.vendor_share))} · our fee: ${formatGHS(parseFloat(c.fee))}${c.fee_refunded_at ? ' (refunded)' : ''}`,
     forStaff ? `Extra payment: ${c.payment_reference}\nFirst payment: ${c.original_reference ?? '-'}` : null,
     '',
-    ...events.map((e) => `${when(e.at)} · ${e.actor}: ${e.event}`),
+    // Sellers never see payment references: the second one is the customer's proof (customerCanAct).
+    ...events.map((e) => `${when(e.at)} · ${e.actor}: ${forStaff ? e.event : e.event.replace(/SL-[A-Za-z0-9]+-[0-9a-f]{8}/g, '(reference hidden)')}`),
   ]
     .filter((l) => l !== null)
     .join('\n');

@@ -5,7 +5,7 @@ import { db } from '../db/pool';
 import { findLink, startPayment, completePayment, linkUrl, linkItems, itemText, linkCodeFromReference, CartItem } from './links';
 import { initializeTransaction, isValidPaystackSignature, paystackConfigured, serviceFee, verifyTransaction } from './paystack';
 import { Bill, payPage, receiptPage, messagePage, helpPage, caseCustomerPage, orderHelpPage } from './pages';
-import { caseByCode, escalateCase, keepAsSecondOrder, lookupForCustomer, resolveCase, RefundCase } from './cases';
+import { caseByCode, customerCanAct, escalateCase, failedProofs, keepAsSecondOrder, logEvent, lookupForCustomer, privateCaseUrl, resolveCase, RefundCase } from './cases';
 import { sendWhatsAppMessage } from '../whatsapp/client';
 import { publicUrl } from './pages';
 
@@ -125,7 +125,12 @@ const receipt = async (res: Response, link: Link) =>
   );
 
 /** The customer's view of a case (phone already checked by the caller). */
-const showCase = (res: Response, c: RefundCase & { shop: string }, phone: string, extra: { message?: string; justPaid?: boolean } = {}) =>
+const showCase = (
+  res: Response,
+  c: RefundCase & { shop: string },
+  phone: string,
+  extra: { message?: string; justPaid?: boolean; token?: string; privateUrl?: string } = {}
+) =>
   res.send(
     caseCustomerPage({
       code: c.code, shop: c.shop, status: c.status, vendorShare: parseFloat(c.vendor_share), fee: parseFloat(c.fee), total: parseFloat(c.total),
@@ -190,7 +195,8 @@ paymentsRouter.get('/p/:code/done', safe(async (req, res) => {
   if (reference) {
     const { rows } = await db.query<{ code: string }>('SELECT code FROM refund_cases WHERE payment_reference = $1', [reference]);
     const c = rows[0] ? await caseByCode(rows[0].code) : null;
-    if (c) return showCase(res, c, c.customer_phone ?? '', { justPaid: true });
+    // Only the customer reaches this page from Paystack, so they get the case's private link.
+    if (c) return showCase(res, c, c.customer_phone ?? '', { justPaid: true, token: c.customer_token ?? undefined, privateUrl: privateCaseUrl(c) });
   }
   const now = await findLink(req.params.code);
   if (now?.status === 'paid') return receipt(res, now);
@@ -240,26 +246,52 @@ paymentsRouter.post('/help', safe(async (req, res) => {
   }));
 }));
 
-/** The customer's choices on a case: keep it as a second order, or confirm the refund arrived (or didn't). */
+/** The customer's private case link: manage the case without a phone number. */
+paymentsRouter.get('/help/case/:code', safe(async (req, res) => {
+  const c = await caseByCode(req.params.code);
+  const token = String(req.query.t ?? '');
+  if (!c || !customerCanAct(c, token)) return res.status(404).send(helpPage({ error: 'That case link doesn’t work. Look up your case with its number and your phone number.' }));
+  showCase(res, c, c.customer_phone ?? '', { token });
+}));
+
+/**
+ * The customer's choices on a case. Seeing a case needs its number and the
+ * customer's phone, but the seller knows both. So the choices that would let a
+ * seller off the hook (keep it as a second order; the refund arrived) also need
+ * proof only the customer has: the private token or the second payment's
+ * reference (customerCanAct). "It hasn't arrived" only ever escalates to staff,
+ * so it needs no more. Each action records where it came from.
+ */
 paymentsRouter.post('/help/case', safe(async (req, res) => {
-  const found = await lookupForCustomer(String(req.body?.case ?? ''), String(req.body?.phone ?? ''));
-  if (!('case' in found)) return res.status(400).send(helpPage({ error: 'Please look up your case again.' }));
-  const c = found.case;
+  const c = await caseByCode(String(req.body?.case ?? ''));
+  const token = String(req.body?.t ?? '') || undefined;
+  const ref = String(req.body?.ref ?? '').slice(0, 40) || undefined;
+  const proven = Boolean(c && customerCanAct(c, token, ref, await failedProofs(c.id)));
+  const phoneOk = Boolean(c && c.customer_phone && internationalPhone(String(req.body?.phone ?? '')) === c.customer_phone);
+  if (!c || (!proven && !phoneOk)) return res.status(400).send(helpPage({ error: 'Please look up your case again.' }));
   const phone = c.customer_phone ?? '';
   const action = String(req.body?.action ?? '');
+  const from = `from ${req.ip ?? 'unknown address'}, ${String(req.get('user-agent') ?? 'unknown browser').slice(0, 120)}`;
   let message: string | undefined;
+  if ((action === 'keep' || action === 'received') && !proven) {
+    await logEvent(c.id, 'customer', `Refused: "${action}" without the private link or the second payment's reference (${from}).`);
+    return showCase(res, c, phone, { message: 'That reference doesn’t match your second payment. Check your Paystack receipt, or use the private link from the page you saw after paying.' });
+  }
   if (action === 'keep') {
+    await logEvent(c.id, 'customer', `Asked to keep the second payment as a second order (${from}).`);
     const r = await keepAsSecondOrder(c.code);
     message = r.message;
     if (r.ok && r.ownerPhone && r.note) await sendWhatsAppMessage(r.ownerPhone, r.note).catch((err) => console.error('Keep notice failed:', err));
   } else if (action === 'received' && c.status === 'vendor_sent') {
+    await logEvent(c.id, 'customer', `Confirmed the refund arrived (${from}).`);
     await resolveCase(c, 'customer', 'the customer confirmed they received the refund');
     message = 'Thank you. Your case is resolved, and the service fee is being refunded to you.';
   } else if (action === 'not_received' && c.status === 'vendor_sent') {
+    await logEvent(c.id, 'customer', `Said the refund has not arrived (${from}).`);
     await escalateCase(c, 'customer', 'the customer says the refund has not arrived');
     message = 'Thank you for telling us. Shop Ledger staff are now handling your case and will make sure you are refunded.';
   }
-  showCase(res, (await caseByCode(c.code))!, phone, { message });
+  showCase(res, (await caseByCode(c.code))!, phone, { message, token: proven ? c.customer_token ?? undefined : undefined });
 }));
 
 /**
@@ -289,5 +321,11 @@ paymentsRouter.post('/help/claim', safe(async (req, res) => {
   }
   const { rows } = await db.query<{ code: string }>('SELECT code FROM refund_cases WHERE payment_reference = $1', [ref]);
   if (!rows[0]) return again('Paystack doesn’t show that payment as completed, so nothing was charged.');
-  showCase(res, (await caseByCode(rows[0].code))!, internationalPhone(phoneTyped)!, { message: 'We found your second payment and opened a refund case.' });
+  // They proved it with the second payment's reference, so they get the private link.
+  const c = (await caseByCode(rows[0].code))!;
+  showCase(res, c, internationalPhone(phoneTyped)!, {
+    message: 'We found your second payment and opened a refund case.',
+    token: c.customer_token ?? undefined,
+    privateUrl: privateCaseUrl(c),
+  });
 }));
