@@ -94,7 +94,8 @@ export async function beginCheckout(
   if (recent && samePayer) return link.checkout_url!;
 
   // Each new attempt gets its own reference; only a confirmed one gets recorded.
-  const reference = `SL-${link.code}-${crypto.randomBytes(4).toString('hex')}`;
+  // 128 random bits: a reference can prove who paid (refund cases), so it must not be guessable.
+  const reference = `SL-${link.code}-${crypto.randomBytes(16).toString('hex')}`;
   await startPayment(link.code, payer, reference);
   const checkout = await initializeTransaction({
     // Paystack requires an email; customers without one get a placeholder tied to their number.
@@ -267,11 +268,20 @@ paymentsRouter.post('/help/case', safe(async (req, res) => {
   const token = String(req.body?.t ?? '') || undefined;
   const ref = String(req.body?.ref ?? '').slice(0, 40) || undefined;
   const proven = Boolean(c && customerCanAct(c, token, ref, await failedProofs(c.id)));
+  // The private token is only handed back when it was the token that proved it, never a reference.
+  const tokenOk = Boolean(c && token && customerCanAct(c, token));
   const phoneOk = Boolean(c && c.customer_phone && internationalPhone(String(req.body?.phone ?? '')) === c.customer_phone);
   if (!c || (!proven && !phoneOk)) return res.status(400).send(helpPage({ error: 'Please look up your case again.' }));
   const phone = c.customer_phone ?? '';
   const action = String(req.body?.action ?? '');
   const from = `from ${req.ip ?? 'unknown address'}, ${String(req.get('user-agent') ?? 'unknown browser').slice(0, 120)}`;
+  // Every wrong token or reference counts towards the limit, whatever the action.
+  if ((token || ref) && !proven) {
+    await logEvent(c.id, 'customer', `Refused: wrong private link or payment reference for "${action || 'view'}" (${from}).`);
+    if (action === 'keep' || action === 'received') {
+      return showCase(res, c, phone, { message: 'That reference doesn’t match your second payment. Check your Paystack receipt, or use the private link from the page you saw after paying.' });
+    }
+  }
   let message: string | undefined;
   if ((action === 'keep' || action === 'received') && !proven) {
     await logEvent(c.id, 'customer', `Refused: "${action}" without the private link or the second payment's reference (${from}).`);
@@ -291,7 +301,7 @@ paymentsRouter.post('/help/case', safe(async (req, res) => {
     await escalateCase(c, 'customer', 'the customer says the refund has not arrived');
     message = 'Thank you for telling us. Shop Ledger staff are now handling your case and will make sure you are refunded.';
   }
-  showCase(res, (await caseByCode(c.code))!, phone, { message, token: proven ? c.customer_token ?? undefined : undefined });
+  showCase(res, (await caseByCode(c.code))!, phone, { message, token: tokenOk ? token : undefined });
 }));
 
 /**

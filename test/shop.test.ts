@@ -41,6 +41,8 @@ assert.ok(!slip.includes('"><b>'), 'hidden values escaped');
 // checkout of the same link is still found.
 const { linkCodeFromReference } = require('../src/payments/links');
 assert.equal(linkCodeFromReference('SL-k8Fq2Lw9xA-1a2b3c4d'), 'k8Fq2Lw9xA');
+assert.equal(linkCodeFromReference('SL-k8Fq2Lw9xA-' + 'ab12'.repeat(8)), 'k8Fq2Lw9xA', 'new 128-bit references');
+assert.equal(linkCodeFromReference('SL-k8Fq2Lw9xA-' + 'ab12'.repeat(5)), null, 'odd lengths are not ours');
 assert.equal(linkCodeFromReference('SL-k8Fq2Lw9xA-zzzzzzzz'), null, 'not one of ours');
 assert.equal(linkCodeFromReference('T123456789'), null, 'a Paystack-made reference');
 assert.equal(linkCodeFromReference("SL-k8Fq2Lw9xA'--1a2b3c4d"), null, 'nothing odd gets through');

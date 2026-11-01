@@ -42,6 +42,9 @@ app.use('/webhook', webhookRouter);
 
 // A high per-address limit on the public forms; see payments/limit.ts.
 app.use(['/p', '/s', '/help'], postLimiter());
+// The page customers return to after paying asks Paystack about the payment
+// and can show a refund case's private link: limit how often it can be hit.
+app.use(/^\/p\/[^/]+\/done$/, postLimiter(30, 60_000, ['GET']));
 
 // Customer payment pages (/p/<code>) and Paystack's webhook (/paystack/webhook).
 app.use(paymentsRouter);

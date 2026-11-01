@@ -13,11 +13,11 @@ import { messagePage } from './pages';
  * ponytail: counts live in memory, per server; move to Postgres or Redis if
  * several servers ever run.
  */
-export function postLimiter(limit = 60, windowMs = 60_000) {
+export function postLimiter(limit = 60, windowMs = 60_000, methods: string[] = ['POST']) {
   let hits = new Map<string, number>();
   setInterval(() => (hits = new Map()), windowMs).unref();
   return (req: Request, res: Response, next: NextFunction) => {
-    if (req.method !== 'POST') return next();
+    if (!methods.includes(req.method)) return next();
     const key = req.ip ?? 'unknown';
     const n = (hits.get(key) ?? 0) + 1;
     hits.set(key, n);

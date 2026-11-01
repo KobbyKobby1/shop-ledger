@@ -271,8 +271,12 @@ confirmed by Paystack), so nobody has to report or prove it:
   "keep it" and "I received it" also need proof only the customer has: the
   case's private link (shown only on the page they return to after paying)
   or the second payment's reference (on their Paystack receipt; sellers'
-  views hide references). Ten wrong references lock references out for that
-  case; every attempt is logged with its address and browser.
+  views hide references). Every wrong private link or reference counts, whatever
+  the action; ten lock references out for that case (the private link still
+  works); every attempt is logged with its address and browser. The private
+  link is only shown back to someone who used it, never for a reference.
+  Payment references carry 128 random bits, and the page customers return
+  to after paying is limited to 30 visits a minute per address.
 - **If the vendor doesn't act:** reminders after 1 and 2 days, then the case
   goes to staff after 3. A customer saying "not received" escalates at once.
   A vendor can't delete their account with an open case; staff can pause

@@ -68,7 +68,8 @@ export async function createSaleLink(
 
 /** "SL-<code>-<hex>" (every checkout reference we create) -> the link's code, or null. */
 export function linkCodeFromReference(reference: string): string | null {
-  return reference.match(/^SL-([A-Za-z0-9]{10})-[0-9a-f]{8}$/)?.[1] ?? null;
+  // 32 hex characters since references became proof in refund cases; 8 on older ones.
+  return reference.match(/^SL-([A-Za-z0-9]{10})-(?:[0-9a-f]{32}|[0-9a-f]{8})$/)?.[1] ?? null;
 }
 
 /**

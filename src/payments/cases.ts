@@ -368,7 +368,7 @@ export async function caseDetails(c: RefundCase, forStaff: boolean): Promise<str
     forStaff ? `Extra payment: ${c.payment_reference}\nFirst payment: ${c.original_reference ?? '-'}` : null,
     '',
     // Sellers never see payment references: the second one is the customer's proof (customerCanAct).
-    ...events.map((e) => `${when(e.at)} · ${e.actor}: ${forStaff ? e.event : e.event.replace(/SL-[A-Za-z0-9]+-[0-9a-f]{8}/g, '(reference hidden)')}`),
+    ...events.map((e) => `${when(e.at)} · ${e.actor}: ${forStaff ? e.event : e.event.replace(/SL-[A-Za-z0-9]+-[0-9a-f]{8,32}/g, '(reference hidden)')}`),
   ]
     .filter((l) => l !== null)
     .join('\n');
