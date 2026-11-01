@@ -9,7 +9,7 @@
     "start": "node dist/server.js",
     "migrate": "tsx src/db/migrate.ts",
     "templates": "tsx src/whatsapp/create-templates.ts",
-    "test": "tsx test/parser.test.ts && tsx test/signature.test.ts && tsx test/client.test.ts && tsx test/dates.test.ts && tsx test/statement.test.ts && tsx test/payments.test.ts && tsx test/exceptions.test.ts && tsx test/billing.test.ts && tsx test/shop.test.ts && tsx test/export.test.ts && tsx test/voided.test.ts"
+    "test": "tsx test/parser.test.ts && tsx test/signature.test.ts && tsx test/client.test.ts && tsx test/dates.test.ts && tsx test/statement.test.ts && tsx test/payments.test.ts && tsx test/exceptions.test.ts && tsx test/billing.test.ts && tsx test/shop.test.ts && tsx test/export.test.ts && tsx test/voided.test.ts && tsx test/hardening.test.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.5",

@@ -66,7 +66,24 @@ export function messageContent(reply: Reply): object {
  * Simulator mode (DEV_CHAT=on, see src/web/devchat.ts): nothing goes to
  * WhatsApp. Every outgoing message lands here and shows in the browser chat.
  */
-export const devMode = () => process.env.DEV_CHAT === 'on';
+export const devMode = () => process.env.DEV_CHAT === 'on' && isLocalSetup();
+
+/**
+ * True only on your own computer: not production, and PUBLIC_URL (if set) is
+ * localhost, 127.0.0.1 or a .localhost / .test name. The simulator lets
+ * anyone type as any shop and stops all WhatsApp sending, so DEV_CHAT=on is
+ * ignored anywhere else, even if it was left in a server's settings.
+ */
+export function isLocalSetup(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.NODE_ENV === 'production') return false;
+  if (!env.PUBLIC_URL) return true;
+  try {
+    const host = new URL(env.PUBLIC_URL).hostname;
+    return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(host) || host.endsWith('.localhost') || host.endsWith('.test');
+  } catch {
+    return false;
+  }
+}
 export const devOutbox: { id: number; to: string; reply: Reply }[] = [];
 let devSeq = 0;
 function toDevOutbox(to: string, reply: Reply) {

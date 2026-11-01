@@ -9,10 +9,15 @@ import { postLimiter } from './payments/limit';
 import { landingPage } from './web/landing';
 import { privacyPage, termsPage } from './web/legal';
 import { devChatRouter } from './web/devchat';
+import { securityHeaders } from './web/headers';
+import { isLocalSetup } from './whatsapp/client';
+import { pool } from './db/pool';
 
 dotenv.config();
 
 const app = express();
+app.disable('x-powered-by'); // don't advertise the framework
+app.use(securityHeaders((process.env.PUBLIC_URL ?? '').startsWith('https://')));
 // Behind Render or another proxy, TRUST_PROXY=1 makes req.ip the visitor's
 // address (from X-Forwarded-For) rather than the proxy's. Leave it unset when
 // nothing sits in front of the app, or visitors could fake their address.
@@ -47,18 +52,52 @@ app.use(shopRouter);
 app.get('/', (_req, res) => res.send(landingPage()));
 app.get('/privacy', (_req, res) => res.send(privacyPage()));
 app.get('/terms', (_req, res) => res.send(termsPage()));
-app.get('/favicon.ico', (_req, res) => res.sendStatus(204));
 
 // The chat simulator (/dev), for testing on your own computer only: anyone
-// who can open it can type as any shop. Off unless DEV_CHAT=on.
+// who can open it can type as any shop. Needs DEV_CHAT=on AND a local setup;
+// on a public address it stays off whatever the setting says.
 if (process.env.DEV_CHAT === 'on') {
-  app.use(devChatRouter);
-  console.warn('⚠️  DEV_CHAT is on: chat simulator at /dev, and NOTHING is sent to WhatsApp. Never use this on a public server.');
+  if (isLocalSetup()) {
+    app.use(devChatRouter);
+    console.warn('⚠️  DEV_CHAT is on: chat simulator at /dev, and NOTHING is sent to WhatsApp. Never use this on a public server.');
+  } else {
+    console.error('DEV_CHAT=on is ignored: this is not a local setup (NODE_ENV=production or a public PUBLIC_URL). Remove it from the settings.');
+  }
 }
 
+// A promise nobody caught is a bug: log it, keep serving.
+process.on('unhandledRejection', (err) => console.error('Unhandled promise rejection:', err));
+// An uncaught exception leaves the process in an unknown state: log it and
+// exit, and the host (Render) starts a fresh one.
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception, restarting:', err);
+  process.exit(1);
+});
+
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
-app.listen(PORT, () => {
+let timers: NodeJS.Timeout[] = [];
+const server = app.listen(PORT, () => {
   console.log(`Shop Ledger listening on port ${PORT}`);
   console.log(`Webhook URL to register with Meta: https://<your-domain>/webhook`);
-  startSummaryScheduler();
+  timers = startSummaryScheduler();
 });
+
+/**
+ * Clean stop on deploys and restarts (the host sends SIGTERM): stop taking new
+ * requests and jobs, give work already started (a message being recorded,
+ * whose 200 went back to Meta first) a few seconds to finish, then close the
+ * database connections.
+ */
+let stopping = false;
+function shutdown(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal} received: finishing work in progress, then stopping.`);
+  timers.forEach(clearInterval);
+  server.close();
+  setTimeout(() => {
+    pool.end().finally(() => process.exit(0));
+  }, 8_000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

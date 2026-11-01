@@ -276,3 +276,14 @@ ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS checkout_url TEXT;
 ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS checkout_at TIMESTAMPTZ;
 ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS cart_key TEXT;
 CREATE INDEX IF NOT EXISTS idx_payment_links_cart ON payment_links (business_id, cart_key);
+
+-- Indexes for the per-customer and per-supplier sums behind OWED, OWING,
+-- REMIND and the debt aging (each looks up one customer's or supplier's
+-- rows), and for matching a paying customer by phone.
+CREATE INDEX IF NOT EXISTS idx_sales_customer ON sales (customer_id);
+CREATE INDEX IF NOT EXISTS idx_credit_payments_customer ON credit_payments (customer_id);
+CREATE INDEX IF NOT EXISTS idx_expenses_supplier ON expenses (supplier_id) WHERE on_credit;
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments (supplier_id);
+CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers (business_id, phone);
+-- The payment safety net looks for open checkouts.
+CREATE INDEX IF NOT EXISTS idx_payment_links_open ON payment_links (status, checkout_at) WHERE status = 'open';

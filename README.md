@@ -244,6 +244,24 @@ the promised day. The thresholds are constants in `src/reports/exceptions.ts`.
   Behind Render or another proxy, set `TRUST_PROXY=1`.
 - Unfinished checkouts older than 30 days are deleted daily; debt links stay.
 
+### Safety and stability
+
+- **Payment safety net:** every 5 minutes, any checkout opened 5 minutes to
+  24 hours ago and still unpaid is checked with Paystack directly. If the
+  customer did pay but both the webhook and their return to our page were
+  missed, the sale is recorded then, with the same checks and only once.
+- **The chat simulator only runs locally:** `DEV_CHAT=on` is ignored when
+  `NODE_ENV=production` or `PUBLIC_URL` is a public address, so a forgotten
+  setting can neither expose `/dev` nor silence WhatsApp on a live server.
+- **Protective headers** on every response: no framing by other sites,
+  no type sniffing, a strict referrer policy, and HSTS over https.
+- **Crashes and restarts:** unexpected errors are logged; an uncaught
+  exception exits so the host restarts a clean process. On SIGTERM (deploys)
+  the server stops taking new work, lets work in progress finish for a few
+  seconds, then closes the database.
+- Indexes back the per-customer and per-supplier sums (debts, payables).
+- `npm audit` shows no known vulnerabilities in the dependencies.
+
 ### Deleting an account, support, link previews
 
 - `DELETE ACCOUNT` explains what will be deleted, offers `EXPORT ALL` first,
@@ -525,6 +543,7 @@ src/
     landing.ts              — the home page: what it does, pricing, Start on WhatsApp
     devchat.ts              — the chat simulator at /dev (DEV_CHAT=on, your computer only)
     legal.ts                — the Privacy Policy (/privacy) and Terms of Service (/terms)
+    headers.ts              — protective HTTP headers on every response
 public/                     — files served as-is: og.png (link preview), favicon.svg/.ico,
                               apple-touch-icon.png, site.webmanifest, brand/ (the
                               symbol as SVG and PNG, app and home-screen icons)

@@ -3,6 +3,8 @@ import { Period, addDays, isPeriodEnd, isoDay, periodRange, timeNow, today, form
 import { notifyOwner } from '../whatsapp/notify';
 import { billingOn, formatDate } from '../billing/plan';
 import { getSummary, summaryText } from './summary';
+import { completePayment } from '../payments/links';
+import { paystackConfigured, verifyTransaction } from '../payments/paystack';
 
 export const PERIOD_ORDER: Period[] = ['DAY', 'WEEK', 'MONTH', 'QUARTER', 'HALF', 'YEAR'];
 
@@ -115,14 +117,49 @@ export async function pruneProcessedMessages(): Promise<void> {
 }
 
 /** Checks for due summaries and plan reminders every minute, and prunes old message ids daily. */
-export function startSummaryScheduler(): NodeJS.Timeout {
+/**
+ * The safety net for payments. A payment is normally recorded when Paystack's
+ * webhook arrives or when the customer comes back to our page. If both are
+ * missed (the customer closed the page while our server was down), the
+ * customer has paid but nothing is recorded. So every few minutes, ask
+ * Paystack about each checkout opened 5 minutes to 24 hours ago that is still
+ * unpaid; completePayment records it exactly once, with the same checks as
+ * the webhook (success, exact amount, GHS). Unpaid or abandoned ones are left.
+ * ponytail: re-asks about each open checkout every run for a day; fine at
+ * pilot scale, add a last_checked column if there are ever thousands.
+ */
+export async function reconcilePayments(): Promise<{ checked: number; recorded: number }> {
+  if (!paystackConfigured()) return { checked: 0, recorded: 0 };
+  const { rows } = await db.query<{ ref: string }>(
+    `SELECT paystack_reference AS ref FROM payment_links
+     WHERE status = 'open' AND paystack_reference IS NOT NULL
+       AND COALESCE(checkout_at, created_at) BETWEEN now() - interval '24 hours' AND now() - interval '5 minutes'
+     ORDER BY COALESCE(checkout_at, created_at) LIMIT 50`
+  );
+  let recorded = 0;
+  for (const { ref } of rows) {
+    try {
+      if ((await completePayment(await verifyTransaction(ref))) === 'recorded') {
+        recorded++;
+        console.log(`Payment ${ref} recorded by the safety-net check (webhook and return were both missed).`);
+      }
+    } catch (err) {
+      // Paystack doesn't know this reference (the customer never reached checkout) or didn't answer: try next run.
+      if (!String(err).includes('(404)') && !String(err).includes('(400)')) console.error(`Checking payment ${ref} failed:`, err);
+    }
+  }
+  return { checked: rows.length, recorded };
+}
+
+/** Runs the background jobs; returns their timers so a shutdown can stop them. */
+export function startSummaryScheduler(): NodeJS.Timeout[] {
   const run = () => {
     sendDueSummaries().catch((err) => console.error('Summary scheduler failed:', err));
     sendPlanReminders().catch((err) => console.error('Plan reminders failed:', err));
   };
   const prune = () => pruneProcessedMessages().catch((err) => console.error('Pruning processed messages failed:', err));
+  const reconcile = () => reconcilePayments().catch((err) => console.error('Payment safety-net check failed:', err));
   void run();
   void prune();
-  setInterval(prune, 86_400_000);
-  return setInterval(run, 60_000);
+  return [setInterval(run, 60_000), setInterval(prune, 86_400_000), setInterval(reconcile, 5 * 60_000)];
 }
