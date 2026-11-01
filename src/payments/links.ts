@@ -214,15 +214,29 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
     }
     if (link.status === 'paid') {
       if (link.paystack_reference === tx.reference) return { outcome: 'already' as const };
-      // Two different checkouts of one link were BOTH paid: record nothing new,
-      // and tell the seller so they can refund the second payment.
-      console.error(`Payment ${tx.reference}: link ${link.code} was already paid (${link.paystack_reference}). Customer paid twice.`);
+      // Two different checkouts of one link were BOTH paid: record nothing new.
+      // Sellers have no Paystack account (their share reaches their MoMo or
+      // bank through a subaccount of ours), so the seller sends their share
+      // back by MoMo, and the platform refunds its service fee from its own
+      // Paystack dashboard (logged below).
+      // ponytail: manual; automate with Paystack's refund API once Paystack confirms
+      // how refunds on split payments are debited (platform balance vs subaccount).
+      const price = parseFloat(link.amount);
+      const fee = Math.round((tx.amount / 100 - price) * 100) / 100;
+      console.error(
+        `DOUBLE PAYMENT: ${tx.reference} on link ${link.code} (already paid by ${link.paystack_reference}). ` +
+          `Seller asked to return ${formatGHS(price)} by MoMo to ${link.payer_phone}; refund the ${formatGHS(fee)} service fee to the customer in the Paystack dashboard.`
+      );
       const { rows: o } = await db.query<{ phone: string }>('SELECT owner_whatsapp_number AS phone FROM businesses WHERE id = $1', [link.business_id]);
       return {
         outcome: 'already' as const,
         duplicate: {
           ownerPhone: o[0].phone,
-          note: `⚠️ ${link.payer_name ?? 'A customer'} paid twice for the same order (${formatGHS(tx.amount / 100)} each). The first payment is recorded. Please refund the second one in your Paystack dashboard: reference ${tx.reference}.`,
+          note: [
+            `⚠️ ${link.payer_name ?? 'A customer'} paid twice for the same order by mistake.`,
+            `The first payment is recorded. The second one also reached your account, so please send ${formatGHS(price)} back to them by MoMo: +${link.payer_phone}.`,
+            `Shop Ledger will refund them the service fee. Questions? Send SUPPORT.`,
+          ].join('\n'),
         },
       };
     }

@@ -254,7 +254,10 @@ the promised day. The thresholds are constants in `src/reports/exceptions.ts`.
   back and changes their details (a new checkout), then approves the first
   MoMo prompt, that payment is still found through the link code inside its
   reference and recorded. If both checkouts end up paid, only one sale is
-  recorded and the seller is told on WhatsApp to refund the other.
+  recorded; the seller is asked on WhatsApp to send their share back to the
+  customer by MoMo (it reached their account), and the server log tells you
+  to refund the service fee from your Paystack dashboard. Sellers never
+  need a Paystack account: `PAYOUT` creates a subaccount under yours.
 - **Time limits:** calls to Paystack and WhatsApp give up after 15 seconds
   (30 for file uploads) instead of keeping anyone waiting.
 - **The chat simulator only runs locally:** `DEV_CHAT=on` is ignored when
