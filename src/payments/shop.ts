@@ -62,7 +62,7 @@ export async function shopItems(businessId: number): Promise<(ShopItem & { produ
 /** Why a shop can't take orders right now, or null when it can. */
 export function closedReason(b: Business): string | null {
   if (!paystackConfigured() || !b.paystack_subaccount) return 'This shop isn’t taking online orders yet.';
-  if (isLocked(b)) return 'This shop isn’t taking online orders right now.';
+  if (isLocked(b) || b.payments_paused) return 'This shop isn’t taking online orders right now.';
   return null;
 }
 

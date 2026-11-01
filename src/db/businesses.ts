@@ -10,6 +10,7 @@ export interface Business {
   plan_price: string | null; // locked at the first payment
   paystack_subaccount: string | null;
   slug: string | null;
+  payments_paused: boolean; // set by staff, e.g. during an unresolved refund case
 }
 
 export async function findBusinessByPhone(phone: string): Promise<Business | null> {

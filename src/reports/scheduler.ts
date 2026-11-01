@@ -5,6 +5,7 @@ import { billingOn, formatDate } from '../billing/plan';
 import { getSummary, summaryText } from './summary';
 import { completePayment } from '../payments/links';
 import { paystackConfigured, verifyTransaction } from '../payments/paystack';
+import { reviewCases } from '../payments/cases';
 
 export const PERIOD_ORDER: Period[] = ['DAY', 'WEEK', 'MONTH', 'QUARTER', 'HALF', 'YEAR'];
 
@@ -156,6 +157,7 @@ export function startSummaryScheduler(): NodeJS.Timeout[] {
   const run = () => {
     sendDueSummaries().catch((err) => console.error('Summary scheduler failed:', err));
     sendPlanReminders().catch((err) => console.error('Plan reminders failed:', err));
+    reviewCases().catch((err) => console.error('Refund case review failed:', err));
   };
   const prune = () => pruneProcessedMessages().catch((err) => console.error('Pruning processed messages failed:', err));
   const reconcile = () => reconcilePayments().catch((err) => console.error('Payment safety-net check failed:', err));

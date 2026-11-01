@@ -114,6 +114,21 @@ export interface VerifiedTransaction {
   amount: number; // pesewas
   currency: string;
   channel: string; // 'mobile_money', 'card', ...
+  // Paystack sends much more (customer, authorization, fees, split...); all of
+  // it is kept as-is in the payments log.
+  id?: number;
+  paid_at?: string;
+  [more: string]: unknown;
+}
+
+/**
+ * Refunds a payment (all of it, or `amountGhs` of it) back to the customer's
+ * card or MoMo. Used for our own service fee on a double payment: that part
+ * is the platform's money. Whose balance a refund of a split payment comes
+ * from isn't documented, so full refunds stay a staff decision.
+ */
+export function refundTransaction(reference: string, amountGhs?: number): Promise<{ status: string }> {
+  return call('POST', '/refund', { transaction: reference, ...(amountGhs ? { amount: Math.round(amountGhs * 100) } : {}) });
 }
 
 /** Asks Paystack directly what happened to a payment (never trust the redirect alone). */

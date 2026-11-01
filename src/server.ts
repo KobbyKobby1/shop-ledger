@@ -41,7 +41,7 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 app.use('/webhook', webhookRouter);
 
 // A high per-address limit on the public forms; see payments/limit.ts.
-app.use(['/p', '/s'], postLimiter());
+app.use(['/p', '/s', '/help'], postLimiter());
 
 // Customer payment pages (/p/<code>) and Paystack's webhook (/paystack/webhook).
 app.use(paymentsRouter);

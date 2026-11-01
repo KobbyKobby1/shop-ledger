@@ -24,6 +24,9 @@ export const handleLink: CommandHandler = async (business, rest, rawMessage) => 
   if (!paystackConfigured()) return 'Payment links aren’t set up yet (the Paystack key is missing).';
   // Money goes straight to the vendor (split payment), so they must say where first.
   const { rows: payout } = await db.query<{ paystack_subaccount: string | null }>('SELECT paystack_subaccount FROM businesses WHERE id = $1', [business.id]);
+  if (business.payments_paused) {
+    return 'Payment links are paused on your account. Send CASES to see if a refund case needs your attention, or SUPPORT to talk to us.';
+  }
   if (!payout[0]?.paystack_subaccount) {
     return `First tell me where to pay you. Customers’ payments go straight to your account, e.g.
 PAYOUT MTN 0551234567

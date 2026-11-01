@@ -5,7 +5,7 @@ import { getBalance } from '../db/credit';
 import { clearPromise } from '../db/promises';
 import { closestMatch, formatGHS, internationalPhone } from '../commands/parser';
 import { notifyOwner } from '../whatsapp/notify';
-import { sendWhatsAppMessage } from '../whatsapp/client';
+import { announceCase, openCase } from './cases';
 import { formatDate } from '../billing/plan';
 import { channelName, serviceFee, VerifiedTransaction } from './paystack';
 
@@ -29,6 +29,8 @@ export interface PaymentLink {
   status: 'open' | 'paid';
   paystack_reference: string | null;
   note: string | null; // storefront orders: where to deliver
+  sale_id: string | null; // the (first) sale this link recorded
+  credit_payment_id: string | null;
   checkout_url: string | null; // the Paystack checkout last opened, reused for a few minutes
   checkout_at: Date | null;
 }
@@ -90,8 +92,10 @@ export async function cartLinkFor(businessId: number, items: CartItem[], note: s
   const key = cartKey(items, note, phone);
   const { rows: open } = await db.query<{ code: string }>(
     // A paid one counts too: Back + Pay again then shows the receipt, not a second charge.
-    `SELECT code FROM payment_links WHERE business_id = $1 AND cart_key = $2 AND status IN ('open', 'paid')
-     AND created_at > now() - interval '10 minutes' ORDER BY id DESC LIMIT 1`,
+    `SELECT code FROM payment_links WHERE business_id = $1 AND cart_key = $2
+     AND ((status = 'open' AND created_at > now() - interval '10 minutes')
+       OR (status = 'paid' AND paid_at > now() - interval '3 minutes'))
+     ORDER BY id DESC LIMIT 1`,
     [businessId, key]
   );
   if (open[0]) return open[0].code;
@@ -165,11 +169,14 @@ export async function findLink(code: string): Promise<
       payer_email: string | null;
       paid_at: Date | null;
       owner_phone: string;
+      payments_paused: boolean;
+      shop_slug: string | null;
     })
   | null
 > {
   const { rows } = await db.query(
     `SELECT l.*, b.name AS business_name, b.paystack_subaccount AS subaccount, b.owner_whatsapp_number AS owner_phone,
+            b.payments_paused, b.slug AS shop_slug,
             c.name AS customer_name, c.phone AS customer_phone
      FROM payment_links l JOIN businesses b ON b.id = l.business_id LEFT JOIN customers c ON c.id = l.customer_id
      WHERE l.code = $1`,
@@ -187,12 +194,88 @@ export async function startPayment(code: string, payer: { name: string; phone: s
   );
 }
 
+export type LinkRow = PaymentLink & { payer_name: string; payer_phone: string; payer_email: string | null };
+
+/** Keeps Paystack's full answer for a payment, once per reference. */
+async function logPayment(tx: VerifiedTransaction, link: LinkRow | null, outcome: 'recorded' | 'duplicate' | 'rejected'): Promise<void> {
+  await db.query(
+    `INSERT INTO payments (reference, paystack_id, link_id, business_id, amount, currency, channel, paid_at, payer_name, payer_phone, payer_email, outcome, raw)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+     ON CONFLICT (reference) DO NOTHING`,
+    [
+      tx.reference, typeof tx.id === 'number' ? tx.id : null, link?.id ?? null, link?.business_id ?? null, tx.amount / 100, tx.currency,
+      tx.channel ?? null, tx.paid_at ?? null, link?.payer_name ?? null, link?.payer_phone ?? null, link?.payer_email ?? null, outcome, JSON.stringify(tx),
+    ]
+  );
+}
+
+/**
+ * Records what a paid link is for: the sale(s) of a link or shop order (stock
+ * goes down), or a repayment of a debt. Used for the first payment, and again
+ * when a customer who paid twice chooses to keep it as a second order.
+ * Doesn't touch the link's status; the caller does.
+ */
+export async function recordLinkSale(link: LinkRow, tx: VerifiedTransaction, customerId: number, who: string) {
+  const method = channelName(tx.channel);
+  const amount = parseFloat(link.amount);
+  const trail = `PAYLINK ${link.code} ${tx.reference}`;
+  if (link.kind === 'cart') {
+    // A storefront order: one sale per item, all for this customer.
+    const items = await linkItems(link.id);
+    const ids: string[] = [];
+    for (const i of items) {
+      if (i.productId) await adjustStock(i.productId, -i.quantity);
+      const { rows: sale } = await db.query<{ id: string }>(
+        `INSERT INTO sales (business_id, customer_id, product_id, product_name_raw, amount, quantity, payment_method, price_label, raw_message)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [link.business_id, customerId, i.productId, i.productName, Math.round(i.quantity * i.unitPrice * 100) / 100, i.quantity, method, i.label, trail]
+      );
+      ids.push(sale[0].id);
+    }
+    let what = items.map(itemText).join(', ');
+    const note = [
+      `🛒 New order! ${who} paid ${formatGHS(amount)} (${method})`,
+      what,
+      `Call them: +${internationalPhone(link.payer_phone) ?? link.payer_phone}`,
+      link.note ? `Deliver to: ${link.note}` : null,
+      `Sale${ids.length > 1 ? 's' : ''} ${ids.map((id) => `#${id}`).join(', ')} recorded and stock updated.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    if (link.note) what += `, deliver to ${link.note}`;
+    return { note, what, saleId: ids[0], creditPaymentId: null as string | null };
+  }
+  if (link.kind === 'sale') {
+    const quantity = parseFloat(link.quantity ?? '1');
+    if (link.product_id) await adjustStock(link.product_id, -quantity);
+    const { rows: sale } = await db.query<{ id: string }>(
+      `INSERT INTO sales (business_id, customer_id, product_id, product_name_raw, amount, quantity, payment_method, price_label, raw_message)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [link.business_id, customerId, link.product_id, link.product_name, amount, quantity, method, link.price_label, trail]
+    );
+    const what = `${quantity !== 1 ? `${quantity} ` : ''}${link.product_name}${link.price_label ? ` (${link.price_label})` : ''}`;
+    const note = `✅ ${who} paid ${formatGHS(amount)} for ${what} (${method}).\nSale #${sale[0].id} recorded and stock updated. Their number is saved.`;
+    return { note, what, saleId: sale[0].id, creditPaymentId: null as string | null };
+  }
+  // A debt link: a repayment (a second one simply leaves the customer in credit).
+  const { rows: payment } = await db.query<{ id: string }>(
+    `INSERT INTO credit_payments (business_id, customer_id, amount, raw_message) VALUES ($1, $2, $3, $4) RETURNING id`,
+    [link.business_id, customerId, amount, trail]
+  );
+  const left = await getBalance(link.business_id, customerId);
+  if (left <= 0) await clearPromise(customerId);
+  const note = `✅ ${who} paid ${formatGHS(amount)} of what they owe (${method}).\nPayment #${payment[0].id} recorded. ${left > 0 ? `Still owes ${formatGHS(left)}.` : left < 0 ? `They are now GHS ${(-left).toFixed(2)} in credit.` : 'All paid up.'}`;
+  return { note, what: 'what they owe', saleId: null as string | null, creditPaymentId: payment[0].id };
+}
+
 /**
  * Records a payment Paystack has confirmed — exactly once, however many times
- * it's reported (webhook + the customer's return trip both call this). The
- * amount and currency must match the link, or nothing is recorded.
- * Returns 'recorded', 'already' (reported before) or 'rejected' (not paid,
- * unknown reference, or the amount/currency doesn't match).
+ * it's reported (webhook, the customer's return trip and the safety net all
+ * call this). Every confirmed payment goes into the payments log with
+ * Paystack's full answer. The amount and currency must match the link.
+ * A second, different payment for an order already paid opens a refund case.
+ * Returns 'recorded', 'already' (handled before, or a double payment now in a
+ * refund case) or 'rejected' (not paid, unknown, or the amount doesn't match).
  */
 export async function completePayment(tx: VerifiedTransaction): Promise<'recorded' | 'already' | 'rejected'> {
   if (tx.status !== 'success') return 'rejected';
@@ -201,53 +284,25 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
     // Found by the checkout's own reference, or, for an EARLIER checkout of the
     // same link (the customer went back, changed their details, then approved
     // the first MoMo prompt), by the link code inside the reference.
-    // FOR UPDATE: a second report waits here, then sees status 'paid' and stops.
+    // FOR UPDATE: a second report waits here, then finds the payment logged.
     const code = linkCodeFromReference(tx.reference);
-    const { rows } = await db.query<PaymentLink & { payer_name: string; payer_phone: string; payer_email: string | null }>(
+    const { rows } = await db.query<LinkRow>(
       'SELECT * FROM payment_links WHERE paystack_reference = $1 OR code = $2 ORDER BY (paystack_reference = $1) DESC LIMIT 1 FOR UPDATE',
       [tx.reference, code]
     );
     const link = rows[0];
+    const { rows: seen } = await db.query('SELECT 1 FROM payments WHERE reference = $1', [tx.reference]);
+    if (seen.length) return { outcome: 'already' as const };
     if (!link) {
       console.error(`Payment ${tx.reference}: Paystack says it was paid, but it matches no payment link. Check the Paystack dashboard.`);
+      await logPayment(tx, null, 'rejected');
       return { outcome: 'rejected' as const };
-    }
-    if (link.status === 'paid') {
-      if (link.paystack_reference === tx.reference) return { outcome: 'already' as const };
-      // Two different checkouts of one link were BOTH paid: record nothing new.
-      // Sellers have no Paystack account (their share reaches their MoMo or
-      // bank through a subaccount of ours), so the seller sends their share
-      // back by MoMo, and the platform refunds its service fee from its own
-      // Paystack dashboard (logged below).
-      // ponytail: manual; automate with Paystack's refund API once Paystack confirms
-      // how refunds on split payments are debited (platform balance vs subaccount).
-      const price = parseFloat(link.amount);
-      const fee = Math.round((tx.amount / 100 - price) * 100) / 100;
-      console.error(
-        `DOUBLE PAYMENT: ${tx.reference} on link ${link.code} (already paid by ${link.paystack_reference}). ` +
-          `Seller asked to return ${formatGHS(price)} by MoMo to ${link.payer_phone}; refund the ${formatGHS(fee)} service fee to the customer in the Paystack dashboard.`
-      );
-      const { rows: o } = await db.query<{ phone: string }>('SELECT owner_whatsapp_number AS phone FROM businesses WHERE id = $1', [link.business_id]);
-      return {
-        outcome: 'already' as const,
-        duplicate: {
-          ownerPhone: o[0].phone,
-          note: [
-            `⚠️ ${link.payer_name ?? 'A customer'} paid twice for the same order by mistake.`,
-            `The first payment is recorded. The second one also reached your account, so please send ${formatGHS(price)} back to them by MoMo: +${link.payer_phone}.`,
-            `Shop Ledger will refund them the service fee. Questions? Send SUPPORT.`,
-          ].join('\n'),
-        },
-      };
-    }
-    // An earlier checkout was the one paid: keep its reference on the link.
-    if (link.paystack_reference !== tx.reference) {
-      await db.query('UPDATE payment_links SET paystack_reference = $2 WHERE id = $1', [link.id, tx.reference]);
     }
     // The customer pays the vendor's price plus the service fee.
     const expected = Math.round((parseFloat(link.amount) + parseFloat(link.fee)) * 100);
     if (tx.currency !== 'GHS' || tx.amount !== expected) {
       console.error(`Payment ${tx.reference}: Paystack reported ${tx.currency} ${tx.amount / 100}, link expects GHS ${expected / 100}`);
+      await logPayment(tx, link, 'rejected');
       return { outcome: 'rejected' as const };
     }
 
@@ -256,7 +311,9 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
 
     // The seller paying for their own plan: a month from whichever is later,
     // now or the end of what they already have (unused trial days aren't lost).
+    // Paying a plan link twice just adds a second month: no refund needed.
     if (link.kind === 'subscription') {
+      const twice = link.status === 'paid';
       const { rows: plan } = await db.query<{ paid_until: Date }>(
         `UPDATE businesses
          SET paid_until = GREATEST(now(), trial_ends_at, COALESCE(paid_until, now())) + interval '1 month',
@@ -264,93 +321,54 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
          WHERE id = $1 RETURNING paid_until`,
         [link.business_id, link.amount]
       );
-      await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now() WHERE id = $1`, [link.id]);
+      if (!twice) await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now() WHERE id = $1`, [link.id]);
+      await logPayment(tx, link, 'recorded');
       const until = formatDate(plan[0].paid_until);
       return {
         outcome: 'recorded' as const,
         ownerPhone: await ownerOf(),
-        note: `✅ Thank you! Your Shop Ledger plan is paid until ${until}.`,
+        note: twice
+          ? `✅ Payment received twice for your plan, so we've added a second month. Your plan is paid until ${until}.`
+          : `✅ Thank you! Your Shop Ledger plan is paid until ${until}.`,
         template: { kind: 'plan' as const, params: [`paid until ${until}`] },
       };
+    }
+
+    // Already paid through another checkout: this one is a double payment.
+    if (link.status === 'paid') {
+      await logPayment(tx, link, 'duplicate');
+      const opened = await openCase(link, tx);
+      return { outcome: 'already' as const, duplicate: opened };
+    }
+
+    // An earlier checkout was the one paid: keep its reference on the link.
+    if (link.paystack_reference !== tx.reference) {
+      await db.query('UPDATE payment_links SET paystack_reference = $2 WHERE id = $1', [link.id, tx.reference]);
     }
 
     // A debt link already knows its customer; a sale or order saves whoever paid.
     const payer = link.customer_id
       ? { id: link.customer_id, name: link.payer_name }
       : await upsertPayer(link.business_id, link.payer_name, link.payer_phone, link.payer_email);
-    const customerId = payer.id;
     // "Ama Mensah (saved as Ama)" when the saved name differs from what they typed.
     const who = payer.name.toLowerCase() === link.payer_name.toLowerCase() ? link.payer_name : `${link.payer_name} (saved as ${payer.name})`;
-    const method = channelName(tx.channel);
-    const amount = parseFloat(link.amount);
-    let note: string;
-    let what: string;
-    let receiptFor: string | null = null; // a sale id, for the [Send receipt] button
-
-    if (link.kind === 'cart') {
-      // A storefront order: one sale per item, all for this customer.
-      const items = await linkItems(link.id);
-      const ids: string[] = [];
-      for (const i of items) {
-        if (i.productId) await adjustStock(i.productId, -i.quantity);
-        const { rows: sale } = await db.query<{ id: string }>(
-          `INSERT INTO sales (business_id, customer_id, product_id, product_name_raw, amount, quantity, payment_method, price_label, raw_message)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-          [link.business_id, customerId, i.productId, i.productName, Math.round(i.quantity * i.unitPrice * 100) / 100, i.quantity, method, i.label, `PAYLINK ${link.code} ${tx.reference}`]
-        );
-        ids.push(sale[0].id);
-      }
-      await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now(), sale_id = $2 WHERE id = $1`, [link.id, ids[0]]);
-      receiptFor = ids[0];
-      what = items.map(itemText).join(', ');
-      note = [
-        `🛒 New order! ${who} paid ${formatGHS(amount)} (${method})`,
-        what,
-        `Call them: +${internationalPhone(link.payer_phone) ?? link.payer_phone}`,
-        link.note ? `Deliver to: ${link.note}` : null,
-        `Sale${ids.length > 1 ? 's' : ''} ${ids.map((id) => `#${id}`).join(', ')} recorded and stock updated.`,
-      ]
-        .filter(Boolean)
-        .join('\n');
-      if (link.note) what += `, deliver to ${link.note}`;
-    } else if (link.kind === 'sale') {
-      const quantity = parseFloat(link.quantity ?? '1');
-      if (link.product_id) await adjustStock(link.product_id, -quantity);
-      const { rows: sale } = await db.query<{ id: string }>(
-        `INSERT INTO sales (business_id, customer_id, product_id, product_name_raw, amount, quantity, payment_method, price_label, raw_message)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-        [link.business_id, customerId, link.product_id, link.product_name, amount, quantity, method, link.price_label, `PAYLINK ${link.code} ${tx.reference}`]
-      );
-      await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now(), sale_id = $2 WHERE id = $1`, [link.id, sale[0].id]);
-      receiptFor = sale[0].id;
-      what = `${quantity !== 1 ? `${quantity} ` : ''}${link.product_name}${link.price_label ? ` (${link.price_label})` : ''}`;
-      note = `✅ ${who} paid ${formatGHS(amount)} for ${what} (${method}).\nSale #${sale[0].id} recorded and stock updated. Their number is saved.`;
-    } else {
-      const { rows: payment } = await db.query<{ id: string }>(
-        `INSERT INTO credit_payments (business_id, customer_id, amount, raw_message) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [link.business_id, customerId, amount, `PAYLINK ${link.code} ${tx.reference}`]
-      );
-      await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now(), credit_payment_id = $2 WHERE id = $1`, [link.id, payment[0].id]);
-      const left = await getBalance(link.business_id, customerId);
-      if (left <= 0) await clearPromise(customerId);
-      what = 'what they owe';
-      note = `✅ ${who} paid ${formatGHS(amount)} of what they owe (${method}).\nPayment #${payment[0].id} recorded. ${left > 0 ? `Still owes ${formatGHS(left)}.` : 'All paid up.'}`;
-    }
-
+    const rec = await recordLinkSale(link, tx, payer.id, who);
+    await db.query(
+      `UPDATE payment_links SET status = 'paid', paid_at = now(), sale_id = $2, credit_payment_id = $3 WHERE id = $1`,
+      [link.id, rec.saleId, rec.creditPaymentId]
+    );
+    await logPayment(tx, link, 'recorded');
     return {
       outcome: 'recorded' as const,
       ownerPhone: await ownerOf(),
-      note,
-      receiptFor,
-      template: { kind: 'payment' as const, params: [link.payer_name, formatGHS(amount), what] },
+      note: rec.note,
+      receiptFor: rec.saleId,
+      template: { kind: 'payment' as const, params: [link.payer_name, formatGHS(parseFloat(link.amount)), rec.what] },
     };
   });
 
-  // Tell the vendor after the records are safely saved: a plain message inside
-  // WhatsApp's 24h window, the approved template outside it.
-  if ('duplicate' in result && result.duplicate) {
-    await sendWhatsAppMessage(result.duplicate.ownerPhone, result.duplicate.note).catch((err) => console.error('Double-payment notice failed:', err));
-  }
+  // Tell people after the records are safely saved.
+  if ('duplicate' in result && result.duplicate) await announceCase(result.duplicate);
   if (result.outcome === 'recorded') {
     const receipt = 'receiptFor' in result && result.receiptFor ? [{ id: `RECEIPT ${result.receiptFor}`, title: 'Send receipt' }] : undefined;
     await notifyOwner(result.ownerPhone!, { text: result.note!, options: receipt }, result.template!).catch((err) => console.error('Payment notice failed:', err));

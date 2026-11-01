@@ -176,6 +176,18 @@ ${head}
   .bar button[disabled] { opacity: 0.5; cursor: not-allowed; }
   .hint { margin: 0.5rem 0 0; text-align: center; color: var(--ink-soft); font-size: 0.8125rem; }
   .hint a { color: inherit; }
+  .again { display: block; margin-top: 1.25rem; padding: 0.875rem 1rem; text-align: center; font-weight: 700;
+    color: var(--ink); border: 1px solid var(--rule); border-radius: 0.5rem; text-decoration: none; }
+  .case { background: var(--paper); border-radius: 0.5rem; padding: 1.25rem; margin-bottom: 1.25rem; }
+  .case h2 { font-size: 1.125rem; margin: 0 0 0.5rem; }
+  .case p { margin: 0.5rem 0 0; color: var(--ink-soft); }
+  .case .code { font-size: 0.875rem; letter-spacing: 0.04em; color: var(--ink-soft); }
+  .case dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 1rem 0 0; font-size: 0.9375rem; }
+  .case dt { color: var(--ink-soft); } .case dd { margin: 0; text-align: right; }
+  .ok { color: var(--stamp); font-weight: 700; }
+  .actions form + form { margin-top: 0.75rem; }
+  .actions button { margin-top: 0; }
+  button.quiet { background: transparent; color: var(--ink); border: 1px solid var(--rule); }
   .by { display: flex; align-items: center; justify-content: center; gap: 0.375rem; margin: 2.5rem 0 0;
     color: var(--ink-soft); font-size: 0.8125rem; font-weight: 600; text-decoration: none; }
   .by img { width: 1.125rem; height: 1.125rem; display: block; }
@@ -243,7 +255,7 @@ export function payPage(p: {
 }
 
 /** The slip again, stamped Paid: the customer's receipt. */
-export function receiptPage(p: { bill: Bill; payer: string | null; paidAt: Date | null; reference: string }): string {
+export function receiptPage(p: { bill: Bill; payer: string | null; paidAt: Date | null; reference: string; orderAgain?: string }): string {
   const v = escapeHtml;
   const when = p.paidAt
     ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Accra', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(p.paidAt)
@@ -256,7 +268,8 @@ export function receiptPage(p: { bill: Bill; payer: string | null; paidAt: Date 
     ${when ? `<div>${v(when)}</div>` : ''}
     <div>Reference ${v(p.reference)}</div>
   </div>
-  <p class="fine">${v(p.bill.shop)} has been told. Keep this page as your receipt.</p>`);
+  ${p.orderAgain ? `<a class="again" href="${v(p.orderAgain)}">Order again from ${v(p.bill.shop)}</a>` : ''}
+  <p class="fine">${v(p.bill.shop)} has been told. Keep this page as your receipt. Charged twice or another problem? <a href="/help?q=${v(p.reference)}">Get help with this payment</a>.</p>`);
 }
 
 export function messagePage(heading: string, text: string): string {
@@ -336,4 +349,82 @@ function shopBlurb(items: ShopItem[]): string {
   if (!names.length) return 'Order online and pay by Mobile Money or card.';
   const list = names.length <= 3 ? names.join(', ').replace(/, ([^,]*)$/, ' and $1') : `${names.slice(0, 3).join(', ')} and more`;
   return `Order ${list}. Pay by Mobile Money or card.`;
+}
+
+const money2 = (n: number) => `GHS ${n.toFixed(2)}`;
+const dayText = (d: Date | null) =>
+  d ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Accra', day: 'numeric', month: 'short', year: 'numeric' }).format(d) : '';
+
+/** /help: find a case or a payment with a case/receipt number and the phone used to pay. */
+export function helpPage(p: { q?: string; phone?: string; error?: string }): string {
+  const v = (x?: string) => escapeHtml(x ?? '');
+  return layout('Help with a payment', `
+  <header class="shop"><h1>Help with a payment</h1><p>Shop Ledger</p></header>
+  <section class="notice"><p>Charged twice, or a refund you're waiting for? Enter the case or receipt number from your receipt or payment message, and the phone number you paid with.</p></section>
+  <form method="post" action="/help" novalidate>
+    <label for="q">Case or receipt number</label>
+    <input id="q" name="q" required maxlength="40" placeholder="R-7K2D9P or the code from your receipt" value="${v(p.q)}">
+    <label for="phone">Phone number you paid with</label>
+    <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="20" placeholder="055 123 4567" value="${v(p.phone)}">
+    ${p.error ? `<p class="error" role="alert">${v(p.error)}</p>` : ''}
+    <button type="submit">Find my payment</button>
+  </form>`);
+}
+
+/** A customer's view of a refund case: where it stands and what they can do. */
+export function caseCustomerPage(p: {
+  code: string; shop: string; status: string; vendorShare: number; fee: number; total: number;
+  createdAt: Date; vendorSentAt: Date | null; resolvedAt: Date | null; feeRefunded: boolean; phone: string; message?: string; justPaid?: boolean;
+}): string {
+  const v = escapeHtml;
+  const hidden = `<input type="hidden" name="case" value="${v(p.code)}"><input type="hidden" name="phone" value="${v(p.phone)}">`;
+  const act = (action: string, label: string, quiet = false) =>
+    `<form method="post" action="/help/case">${hidden}<input type="hidden" name="action" value="${action}"><button type="submit"${quiet ? ' class="quiet"' : ''}>${label}</button></form>`;
+  let what = '';
+  let actions = '';
+  if (p.status === 'awaiting_vendor') {
+    what = `${v(p.shop)} has been asked to return <b>${money2(p.vendorShare)}</b> to you by Mobile Money, and Shop Ledger will refund the ${money2(p.fee)} service fee. Asked on ${dayText(p.createdAt)}.`;
+    actions = act('keep', 'I meant to buy it twice: keep it as a second order', true);
+  } else if (p.status === 'vendor_sent') {
+    what = `${v(p.shop)} says it sent <b>${money2(p.vendorShare)}</b> back to you on ${dayText(p.vendorSentAt)}. Did you receive it?`;
+    actions = act('received', 'Yes, I received it') + act('not_received', 'No, it hasn’t arrived', true);
+  } else if (p.status === 'escalated') {
+    what = `Shop Ledger staff are handling this personally and will make sure you're refunded. You don't need to do anything; we'll contact you on this number if we need you.`;
+  } else if (p.status === 'resolved') {
+    what = `<span class="ok">Resolved</span> on ${dayText(p.resolvedAt)}. ${p.feeRefunded ? `The ${money2(p.fee)} service fee was refunded to you.` : ''}`;
+  } else {
+    what = `<span class="ok">Kept as a second order</span> on ${dayText(p.resolvedAt)}. No refund is due.`;
+  }
+  return layout(`Case ${p.code}`, `
+  <header class="shop"><h1>${p.justPaid ? 'You’ve already paid for this order' : 'Your refund case'}</h1><p>${v(p.shop)}</p></header>
+  <section class="case" aria-live="polite">
+    <div class="code">CASE ${v(p.code)}${p.justPaid ? ' · keep this number' : ''}</div>
+    <h2>${p.justPaid ? `This second payment of ${money2(p.total)} will be refunded.` : 'Where it stands'}</h2>
+    <p>${what}</p>
+    <dl><dt>Paid twice</dt><dd>${money2(p.total)}</dd><dt>From the shop</dt><dd>${money2(p.vendorShare)}</dd><dt>Service fee</dt><dd>${money2(p.fee)}</dd></dl>
+    ${p.message ? `<p class="ok" role="status">${v(p.message)}</p>` : ''}
+  </section>
+  <div class="actions">${actions}</div>
+  <p class="fine">Follow this case any time at <a href="/help?q=${v(p.code)}">/help</a> with case ${v(p.code)} and your phone number.</p>`);
+}
+
+/** /help for an order with no case: the payment we have, and a way to report a second one. */
+export function orderHelpPage(p: { code: string; shop: string; total: number; paidAt: Date | null; reference: string | null; phone: string; paid: boolean; error?: string }): string {
+  const v = escapeHtml;
+  return layout('Help with a payment', `
+  <header class="shop"><h1>Your payment</h1><p>${v(p.shop)}</p></header>
+  <section class="case">
+    <div class="code">RECEIPT ${v(p.code)}</div>
+    <h2>${p.paid ? `We have one payment of ${money2(p.total)} for this order.` : 'This order hasn’t been paid yet.'}</h2>
+    ${p.paid ? `<p>Paid on ${dayText(p.paidAt)}${p.reference ? `, reference ${v(p.reference)}` : ''}.</p>` : ''}
+  </section>
+  ${p.paid ? `<form method="post" action="/help/claim" novalidate>
+    <input type="hidden" name="code" value="${v(p.code)}"><input type="hidden" name="phone" value="${v(p.phone)}">
+    <h2>Charged twice?</h2>
+    <p class="why">Enter the reference from your second payment message or receipt (it starts with SL-). We check it with Paystack straight away.</p>
+    <label for="ref">Payment reference</label>
+    <input id="ref" name="ref" required maxlength="40" placeholder="SL-...">
+    ${p.error ? `<p class="error" role="alert">${v(p.error)}</p>` : ''}
+    <button type="submit">Check this payment</button>
+  </form>` : ''}`);
 }

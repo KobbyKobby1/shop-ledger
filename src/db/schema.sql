@@ -287,3 +287,64 @@ CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments (
 CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers (business_id, phone);
 -- The payment safety net looks for open checkouts.
 CREATE INDEX IF NOT EXISTS idx_payment_links_open ON payment_links (status, checkout_at) WHERE status = 'open';
+
+-- Every payment Paystack confirms, kept with Paystack's full answer (raw), so
+-- any question about a payment can be settled from our own records: what was
+-- paid, when, by whom, how, and what we did with it. Also stops one report
+-- being handled twice.
+CREATE TABLE IF NOT EXISTS payments (
+  id            BIGSERIAL PRIMARY KEY,
+  reference     TEXT NOT NULL UNIQUE,
+  paystack_id   BIGINT,
+  link_id       BIGINT REFERENCES payment_links(id) ON DELETE SET NULL,
+  business_id   BIGINT REFERENCES businesses(id) ON DELETE CASCADE,
+  amount        NUMERIC(12,2) NOT NULL,                -- total the customer paid
+  currency      TEXT NOT NULL,
+  channel       TEXT,
+  paid_at       TIMESTAMPTZ,
+  payer_name    TEXT,
+  payer_phone   TEXT,
+  payer_email   TEXT,
+  outcome       TEXT NOT NULL CHECK (outcome IN ('recorded', 'duplicate', 'rejected')),
+  raw           JSONB NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_payments_link ON payments (link_id);
+
+-- Refund cases: opened automatically when one order is paid twice. The
+-- customer chooses a refund (the seller returns their share by MoMo, we refund
+-- our service fee) or to keep it as a second order. Each step is in
+-- case_events with who did it and when.
+CREATE TABLE IF NOT EXISTS refund_cases (
+  id                  BIGSERIAL PRIMARY KEY,
+  code                TEXT NOT NULL UNIQUE,                   -- R-7K2D9P, given to everyone
+  business_id         BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  link_id             BIGINT REFERENCES payment_links(id) ON DELETE SET NULL,
+  payment_reference   TEXT NOT NULL UNIQUE,                   -- the extra payment
+  original_reference  TEXT,                                   -- the one that was recorded
+  customer_name       TEXT,
+  customer_phone      TEXT,
+  total               NUMERIC(12,2) NOT NULL,                 -- the extra payment, as charged
+  vendor_share        NUMERIC(12,2) NOT NULL,                 -- reached the seller's account
+  fee                 NUMERIC(12,2) NOT NULL,                 -- our service fee on it
+  channel             TEXT,
+  status              TEXT NOT NULL DEFAULT 'awaiting_vendor'
+                      CHECK (status IN ('awaiting_vendor', 'vendor_sent', 'escalated', 'resolved', 'kept')),
+  fee_refunded_at     TIMESTAMPTZ,
+  reminders           INT NOT NULL DEFAULT 0,
+  vendor_sent_at      TIMESTAMPTZ,
+  resolved_at         TIMESTAMPTZ,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS case_events (
+  id        BIGSERIAL PRIMARY KEY,
+  case_id   BIGINT NOT NULL REFERENCES refund_cases(id) ON DELETE CASCADE,
+  at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  actor     TEXT NOT NULL CHECK (actor IN ('system', 'vendor', 'customer', 'staff')),
+  event     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_case_events_case ON case_events (case_id, at);
+
+-- Staff can pause a seller's payment links and shop page (e.g. a refund they
+-- refuse to return); their records and everything else keep working.
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS payments_paused BOOLEAN NOT NULL DEFAULT false;

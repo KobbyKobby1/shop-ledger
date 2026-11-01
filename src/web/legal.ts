@@ -8,7 +8,7 @@ import { startLink, supportLink } from './landing';
 // launch. The business details come from env vars so the text never shows a
 // placeholder: LEGAL_NAME, BUSINESS_ADDRESS, SUPPORT_EMAIL.
 
-export const LAST_UPDATED = '23 October 2026';
+export const LAST_UPDATED = '1 November 2026';
 
 const contact = () => {
   const name = process.env.LEGAL_NAME?.trim() || 'Shop Ledger';
@@ -112,7 +112,7 @@ export function privacyPage(): string {
         `<div class="scroll"><table>
           <tr><th>From</th><th>What</th></tr>
           <tr><td>Shop owners</td><td>Your WhatsApp number and profile name, your shop's name, and everything you send the bot: sales, expenses, stock, prices, deliveries, debts and payments, and the names and phone numbers of customers and suppliers you record. When you set up payouts: the MoMo or bank account number and the account name your network or bank returns. Your plan payments.</td></tr>
-          <tr><td>Customers paying a link or ordering from a shop page</td><td>The name, phone number and (optional) email address you type, any delivery address or note, what you bought, the amount, and how you paid (for example MoMo or card) with the payment reference.</td></tr>
+          <tr><td>Customers paying a link or ordering from a shop page</td><td>The name, phone number and (optional) email address you type, any delivery address or note, what you bought, the amount, and how you paid (for example MoMo or card) with the payment reference. From Paystack, its confirmation of each payment: amount, time, method, and details such as the MoMo network or the card type and last four digits.</td></tr>
           <tr><td>Everyone using our web pages</td><td>The technical details any website receives, such as your IP address and browser type, in our server logs.</td></tr>
         </table></div>
         <p><strong>We never see or store card numbers or MoMo PINs.</strong> You enter those on Paystack's secure page, not ours.</p>
@@ -148,6 +148,7 @@ export function privacyPage(): string {
           <li>If your plan lapses, your records stay and you can still read and export them.</li>
           <li>You can delete your account any time by sending <strong>DELETE ACCOUNT</strong> to the bot and confirming. Your shop and all its records are deleted straight away. Payments already made stay in Paystack's own records, which the law requires them to keep. You can also ask us to do it for you; we do it within 30 days.</li>
           <li>WhatsApp message IDs, used to stop messages being recorded twice, are deleted after 7 days.</li>
+          <li>Payment confirmations and refund cases (including who did what and when) are kept with the shop's records, so any question about a payment can be answered from our own records.</li>
         </ul>`,
       ],
       [
@@ -216,6 +217,7 @@ export function termsPage(): string {
           <li>You receive your full price. The customer pays a service fee of ${fee}% (minimum GHS ${parseFloat(process.env.PLATFORM_FEE_MIN ?? '0.5').toFixed(2)}) on top, shown before they pay; it is kept by Shop Ledger and covers payment processing.</li>
           <li>The sale is between you and your customer. You are responsible for what you sell, its price, delivering it, and dealing with complaints, returns and refunds.</li>
           <li>If a customer disputes a payment or it is reversed (a chargeback), it may be reversed from your payout, and we may share the details of the sale with Paystack to resolve it.</li>
+          <li><strong>Double payments.</strong> If a customer pays twice for the same order, Shop Ledger records one payment and opens a refund case. Unless the customer chooses to keep the second payment as a second order, you must return your share of the second payment to them by Mobile Money within 3 days and confirm it in the chat (<strong>Refund sent</strong>); we refund our service fee. If you don't, we may refund the customer ourselves and recover that amount from you, including from your future payments through Shop Ledger, and we may pause your payment links and shop page until it is settled. You can't delete your account while a refund case is open.</li>
           <li>Only sell goods and services that are legal in Ghana, and describe them honestly.</li>
         </ul>`,
       ],
@@ -237,6 +239,7 @@ export function termsPage(): string {
           <li>You are buying from the shop named on the page, not from Shop Ledger. Questions about the goods, delivery, returns and refunds go to that shop.</li>
           <li>The page shows the shop's price, the service fee and the total before you pay. The service fee pays for processing the payment; it is refunded if the payment is reversed in full, and otherwise is not refundable.</li>
           <li>Your payment is processed by Paystack; card and MoMo details go to Paystack, not to us or the shop.</li>
+          <li><strong>Paid twice by mistake?</strong> We detect it automatically and open a refund case; the page you return to shows its number. Follow it, or choose to keep the second payment as a second order, at <a href="/help">/help</a> with the case number and the phone number you paid with. The shop returns its share and we refund the service fee; if the shop doesn't, we step in.</li>
           <li>The details you type are shared with the shop so they know who paid and can contact or deliver to you. See our <a href="/privacy">Privacy Policy</a>.</li>
         </ul>`,
       ],

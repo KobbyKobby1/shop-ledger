@@ -23,6 +23,9 @@ import { handlePlan, handleSubscribe } from './handlers/plan';
 import { handleShop } from './handlers/shop';
 import { handleDelete } from './handlers/delete';
 import { handleSupport } from './handlers/support';
+import { handleCase } from './handlers/cases';
+import { handleStaff } from './handlers/staff';
+import { isStaff } from '../payments/cases';
 import { ALLOWED_WHEN_EXPIRED, billingOn, formatDate, isLocked, planState, priceFor } from '../billing/plan';
 import { formatGHS } from './parser';
 import { publicUrl } from '../payments/links';
@@ -57,6 +60,7 @@ const HANDLERS: Record<string, CommandHandler> = {
   SHOP: handleShop,
   DELETE: handleDelete,
   SUPPORT: handleSupport,
+  CASE: handleCase,
   EDIT: handleEdit,
 };
 
@@ -134,6 +138,7 @@ const ALIASES: Record<string, string> = {
   RENEW: 'SUBSCRIBE',
   STORE: 'SHOP',
   HUMAN: 'SUPPORT',
+  CASES: 'CASE',
   AGENT: 'SUPPORT',
   CONTACT: 'SUPPORT',
   STOREFRONT: 'SHOP',
@@ -261,6 +266,17 @@ async function onboard(phone: string, text: string): Promise<string | Reply> {
  * first word of the message.
  */
 export async function handleIncomingMessage(from: string, text: string): Promise<string | Reply> {
+  // Shop Ledger staff (STAFF_WHATSAPP) handle refund cases; their numbers needn't be shops.
+  const first = splitCommand(text);
+  if (first.command === 'STAFF' && isStaff(from)) {
+    try {
+      return await handleStaff(first.rest);
+    } catch (err) {
+      console.error('Error in STAFF command:', err);
+      return 'Sorry, that staff command failed. Check the server log.';
+    }
+  }
+
   const business = await findBusinessByPhone(from);
   if (!business) return onboard(from, text);
 

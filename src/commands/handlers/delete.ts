@@ -18,6 +18,15 @@ export const handleDelete: CommandHandler = async (business, rest): Promise<stri
   if (!m) return 'To remove one record, send UNDO (or tap Undo under it). To close your Shop Ledger account and delete everything, send DELETE ACCOUNT.';
   const phone = business.owner_whatsapp_number;
 
+  // A customer who paid twice must be refunded before the shop can go.
+  const { rows: open } = await db.query<{ code: string }>(
+    `SELECT code FROM refund_cases WHERE business_id = $1 AND status IN ('awaiting_vendor', 'vendor_sent', 'escalated')`,
+    [business.id]
+  );
+  if (open.length) {
+    return `Your account can't be deleted while a refund case is open (${open.map((o) => o.code).join(', ')}). Send CASES to see what's needed, or SUPPORT to talk to us.`;
+  }
+
   if (!m[1]) {
     const code = crypto.randomBytes(4).toString('hex');
     await db.query(

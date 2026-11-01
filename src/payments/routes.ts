@@ -4,7 +4,10 @@ import { internationalPhone } from '../commands/parser';
 import { db } from '../db/pool';
 import { findLink, startPayment, completePayment, linkUrl, linkItems, itemText, linkCodeFromReference, CartItem } from './links';
 import { initializeTransaction, isValidPaystackSignature, paystackConfigured, serviceFee, verifyTransaction } from './paystack';
-import { Bill, payPage, receiptPage, messagePage } from './pages';
+import { Bill, payPage, receiptPage, messagePage, helpPage, caseCustomerPage, orderHelpPage } from './pages';
+import { caseByCode, escalateCase, keepAsSecondOrder, lookupForCustomer, resolveCase, RefundCase } from './cases';
+import { sendWhatsAppMessage } from '../whatsapp/client';
+import { publicUrl } from './pages';
 
 export const paymentsRouter = Router();
 paymentsRouter.use(express.urlencoded({ extended: false, limit: '10kb' }));
@@ -110,7 +113,25 @@ export async function beginCheckout(
 const notFound = (res: Response) =>
   res.status(404).send(messagePage('This link doesn’t work', 'Ask the shop to send you a new payment link.'));
 const receipt = async (res: Response, link: Link) =>
-  res.send(receiptPage({ bill: await billFor(link), payer: link.payer_name, paidAt: link.paid_at, reference: link.code }));
+  res.send(
+    receiptPage({
+      bill: await billFor(link),
+      payer: link.payer_name,
+      paidAt: link.paid_at,
+      reference: link.code,
+      // A shop-page order: a way to buy again (a new order, not this one).
+      orderAgain: link.kind === 'cart' && link.shop_slug ? `${publicUrl()}/s/${link.shop_slug}` : undefined,
+    })
+  );
+
+/** The customer's view of a case (phone already checked by the caller). */
+const showCase = (res: Response, c: RefundCase & { shop: string }, phone: string, extra: { message?: string; justPaid?: boolean } = {}) =>
+  res.send(
+    caseCustomerPage({
+      code: c.code, shop: c.shop, status: c.status, vendorShare: parseFloat(c.vendor_share), fee: parseFloat(c.fee), total: parseFloat(c.total),
+      createdAt: c.created_at, vendorSentAt: c.vendor_sent_at, resolvedAt: c.resolved_at, feeRefunded: Boolean(c.fee_refunded_at), phone, ...extra,
+    })
+  );
 
 /** The payment page the customer opens (or their receipt, once paid). */
 paymentsRouter.get('/p/:code', safe(async (req, res) => {
@@ -139,6 +160,9 @@ paymentsRouter.post('/p/:code', safe(async (req, res) => {
   if (!paystackConfigured() || (link.kind !== 'subscription' && !link.subaccount)) {
     return again(`${link.business_name} hasn’t finished setting up payments yet. Pay them directly for now.`);
   }
+  if (link.kind !== 'subscription' && link.payments_paused) {
+    return again(`${link.business_name} isn’t taking online payments right now. Please pay them directly.`);
+  }
 
   try {
     res.redirect(303, await beginCheckout(link, { name: payer.name, phone: payer.phone!, email: payer.email }));
@@ -153,13 +177,20 @@ paymentsRouter.get('/p/:code/done', safe(async (req, res) => {
   const link = await findLink(req.params.code);
   if (!link) return notFound(res);
   const reference = String(req.query.reference ?? req.query.trxref ?? '');
-  // Any checkout of THIS link: the customer may return from an earlier one.
-  if (link.status !== 'paid' && reference && linkCodeFromReference(reference) === link.code) {
+  // Any checkout of THIS link: the customer may return from an earlier one, or
+  // from a second checkout of an order already paid (a double payment).
+  if (reference && linkCodeFromReference(reference) === link.code && (link.status !== 'paid' || reference !== link.paystack_reference)) {
     try {
       await completePayment(await verifyTransaction(reference));
     } catch (err) {
       console.error('Verifying payment failed:', err);
     }
+  }
+  // That payment was a second one for this order: show its case straight away.
+  if (reference) {
+    const { rows } = await db.query<{ code: string }>('SELECT code FROM refund_cases WHERE payment_reference = $1', [reference]);
+    const c = rows[0] ? await caseByCode(rows[0].code) : null;
+    if (c) return showCase(res, c, c.customer_phone ?? '', { justPaid: true });
   }
   const now = await findLink(req.params.code);
   if (now?.status === 'paid') return receipt(res, now);
@@ -187,4 +218,76 @@ paymentsRouter.post('/paystack/webhook', safe(async (req, res) => {
   } catch (err) {
     console.error('Paystack webhook handling failed:', err);
   }
+}));
+
+/**
+ * /help: a customer finds their payment or refund case with a case or receipt
+ * number and the phone they paid with. Nothing is shown unless both match.
+ */
+paymentsRouter.get('/help', (req, res) => res.send(helpPage({ q: String(req.query.q ?? '').slice(0, 40) })));
+
+paymentsRouter.post('/help', safe(async (req, res) => {
+  const q = String(req.body?.q ?? '').trim().slice(0, 40);
+  const phoneTyped = String(req.body?.phone ?? '').trim().slice(0, 20);
+  const found = await lookupForCustomer(q, phoneTyped);
+  if ('error' in found) return res.status(400).send(helpPage({ q, phone: phoneTyped, error: found.error }));
+  const phone = internationalPhone(phoneTyped)!;
+  if ('case' in found) return showCase(res, found.case, phone);
+  const o = found.order;
+  res.send(orderHelpPage({
+    code: o.code, shop: o.shop, total: parseFloat(o.amount) + parseFloat(o.fee), paidAt: o.paid_at,
+    reference: o.paystack_reference, phone, paid: o.status === 'paid',
+  }));
+}));
+
+/** The customer's choices on a case: keep it as a second order, or confirm the refund arrived (or didn't). */
+paymentsRouter.post('/help/case', safe(async (req, res) => {
+  const found = await lookupForCustomer(String(req.body?.case ?? ''), String(req.body?.phone ?? ''));
+  if (!('case' in found)) return res.status(400).send(helpPage({ error: 'Please look up your case again.' }));
+  const c = found.case;
+  const phone = c.customer_phone ?? '';
+  const action = String(req.body?.action ?? '');
+  let message: string | undefined;
+  if (action === 'keep') {
+    const r = await keepAsSecondOrder(c.code);
+    message = r.message;
+    if (r.ok && r.ownerPhone && r.note) await sendWhatsAppMessage(r.ownerPhone, r.note).catch((err) => console.error('Keep notice failed:', err));
+  } else if (action === 'received' && c.status === 'vendor_sent') {
+    await resolveCase(c, 'customer', 'the customer confirmed they received the refund');
+    message = 'Thank you. Your case is resolved, and the service fee is being refunded to you.';
+  } else if (action === 'not_received' && c.status === 'vendor_sent') {
+    await escalateCase(c, 'customer', 'the customer says the refund has not arrived');
+    message = 'Thank you for telling us. Shop Ledger staff are now handling your case and will make sure you are refunded.';
+  }
+  showCase(res, (await caseByCode(c.code))!, phone, { message });
+}));
+
+/**
+ * A double payment we didn't see (e.g. its confirmation never reached us): the
+ * customer gives the second payment's reference, and we ask Paystack directly.
+ * A real second payment opens a case like any other; anything else is refused.
+ */
+paymentsRouter.post('/help/claim', safe(async (req, res) => {
+  const code = String(req.body?.code ?? '');
+  const phoneTyped = String(req.body?.phone ?? '');
+  const ref = String(req.body?.ref ?? '').trim().slice(0, 40);
+  const found = await lookupForCustomer(code, phoneTyped);
+  if ('error' in found) return res.status(400).send(helpPage({ error: found.error }));
+  if ('case' in found) return showCase(res, found.case, internationalPhone(phoneTyped)!);
+  const o = found.order;
+  const again = (error: string) =>
+    res.status(400).send(orderHelpPage({
+      code: o.code, shop: o.shop, total: parseFloat(o.amount) + parseFloat(o.fee), paidAt: o.paid_at,
+      reference: o.paystack_reference, phone: internationalPhone(phoneTyped)!, paid: o.status === 'paid', error,
+    }));
+  if (linkCodeFromReference(ref) !== o.code) return again('That reference isn’t for this order. Check your payment message.');
+  if (ref === o.paystack_reference) return again('That’s the payment we already have for this order.');
+  try {
+    await completePayment(await verifyTransaction(ref));
+  } catch {
+    return again('Paystack has no completed payment with that reference. If money left your account, send us the details through SUPPORT on WhatsApp.');
+  }
+  const { rows } = await db.query<{ code: string }>('SELECT code FROM refund_cases WHERE payment_reference = $1', [ref]);
+  if (!rows[0]) return again('Paystack doesn’t show that payment as completed, so nothing was charged.');
+  showCase(res, (await caseByCode(rows[0].code))!, internationalPhone(phoneTyped)!, { message: 'We found your second payment and opened a refund case.' });
 }));

@@ -66,6 +66,8 @@ Bot replies:  Sale #231 recorded
 | Help / menu | `HELP` (or `hi`, `menu`) | `HELP` |
 | Talk to a person | `SUPPORT` (or `HUMAN`, `CONTACT`) | `SUPPORT` |
 | Delete your account | `DELETE ACCOUNT`, then tap the confirm button | `DELETE ACCOUNT` |
+| Refund cases (customer paid twice) | `CASES`, `CASE <number>`, the **Refund sent** button | `CASES` |
+| Staff only (`STAFF_WHATSAPP`) | `STAFF CASES`, `STAFF CASE`, `STAFF REFUNDFEE`, `STAFF REFUND`, `STAFF RESOLVE`, `STAFF PAUSE`/`UNPAUSE` | `STAFF CASES` |
 
 Only the first field or two of each command is required. To skip a middle
 field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
@@ -243,6 +245,36 @@ the promised day. The thresholds are constants in `src/reports/exceptions.ts`.
   (set high: many customers on Ghana's mobile networks share one address).
   Behind Render or another proxy, set `TRUST_PROXY=1`.
 - Unfinished checkouts older than 30 days are deleted daily; debt links stay.
+
+### Double payments and refund cases
+
+The system already knows every fact about a double payment (both payments are
+confirmed by Paystack), so nobody has to report or prove it:
+
+- **Every confirmed payment is logged** (`payments`) with Paystack's full
+  answer: amount, time, method, reference and Paystack's transaction id.
+  The log also makes each payment count once, however often it's reported.
+- **A second payment for an order already paid opens a case** (`R-7K2D9P`)
+  with a time-stamped history (`case_events`: system, vendor, customer, staff).
+  The vendor gets *Duplicate payment: action required* with the customer's
+  number, the amount to return by MoMo within 3 days and a **Refund sent**
+  button; staff get an alert.
+- **The customer sees it at once:** coming back from that checkout shows
+  *You've already paid for this order* with the case number. At `/help`
+  (case or receipt number + the phone they paid with, nothing else) they can
+  follow the case, choose **I meant to buy it twice** (recorded as a second
+  order, no refund), or confirm the refund arrived (or say it didn't).
+  A double payment we didn't see can be claimed with its reference; it is
+  checked with Paystack, never a screenshot.
+- **If the vendor doesn't act:** reminders after 1 and 2 days, then the case
+  goes to staff after 3. A customer saying "not received" escalates at once.
+  A vendor can't delete their account with an open case; staff can pause
+  their payment links and shop page (`STAFF PAUSE`).
+- **Refunds:** when a case closes (not kept), our service fee is refunded to
+  the customer through Paystack automatically (`STAFF REFUNDFEE` retries).
+  Refunding the whole payment (`STAFF REFUND`) is a staff decision, because
+  Paystack doesn't document whose balance a split refund comes from.
+- A plan paid twice just adds a second month.
 
 ### Safety and stability
 
@@ -573,6 +605,7 @@ public/                     — files served as-is: og.png (link preview), favic
     pages.ts, routes.ts     — the payment slip, shop page and receipt; the /paystack/webhook route
     shop.ts                 — the shop page routes (/s/<slug>, /s/<slug>/pay)
     limit.ts                — the per-address limit on the public forms
+    cases.ts                — refund cases for double payments: open, remind, escalate, resolve
   whatsapp/
     client.ts               — sends replies, buttons, documents and templates
     notify.ts               — alerts to owners: normal message in the 24h window, template outside it
