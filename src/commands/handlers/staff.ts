@@ -1,15 +1,13 @@
 import { db } from '../../db/pool';
-import { caseByCode, caseDetails, isCaseCode, logEvent, refundFee, resolveCase, RefundCase } from '../../payments/cases';
-import { refundTransaction } from '../../payments/paystack';
+import { caseByCode, caseDetails, isCaseCode, refundCase, resolveCase, RefundCase } from '../../payments/cases';
 import { formatGHS, internationalPhone } from '../parser';
 import { Reply } from '../types';
 
 const USAGE = `Staff commands:
 STAFF CASES (open cases, oldest first)
 STAFF CASE R-7K2D9P (full history and references)
-STAFF REFUNDFEE R-7K2D9P (refund our service fee)
-STAFF REFUND R-7K2D9P (refund the whole extra payment through Paystack)
-STAFF RESOLVE R-7K2D9P <what was done>
+STAFF REFUND R-7K2D9P (refund the second payment now, through Paystack)
+STAFF RESOLVE R-7K2D9P <what was done> (e.g. refunded in the Paystack dashboard)
 STAFF PAUSE 0551234567 / STAFF UNPAUSE 0551234567 (a seller's payment links and shop page)`;
 
 /**
@@ -29,7 +27,7 @@ export async function handleStaff(rest: string): Promise<string | Reply> {
   if (command === 'CASES') {
     const { rows } = await db.query<RefundCase & { shop: string }>(
       `SELECT c.*, b.name AS shop FROM refund_cases c JOIN businesses b ON b.id = c.business_id
-       WHERE c.status IN ('awaiting_vendor', 'vendor_sent', 'escalated') ORDER BY (c.status = 'escalated') DESC, c.created_at LIMIT 30`
+       WHERE c.status IN ('awaiting_customer', 'escalated', 'refunded', 'awaiting_vendor', 'vendor_sent') ORDER BY (c.status = 'escalated') DESC, c.created_at LIMIT 30`
     );
     if (!rows.length) return 'No open refund cases. ✅';
     const age = (d: Date) => `${Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000)}d`;
@@ -42,39 +40,22 @@ export async function handleStaff(rest: string): Promise<string | Reply> {
     return withCase(async (c) => ({
       text: `${await caseDetails(c, true)}\n\nShop: ${(c as RefundCase & { shop: string }).shop}, +${(c as RefundCase & { owner_phone: string }).owner_phone}`,
       options: [
-        { id: `STAFF REFUNDFEE ${c.code}`, title: 'Refund our fee' },
+        { id: `STAFF REFUND ${c.code}`, title: 'Refund now' },
         { id: `STAFF RESOLVE ${c.code} checked by staff`, title: 'Resolve' },
       ],
     }));
   }
-  if (command === 'REFUNDFEE') {
-    return withCase(async (c) => {
-      const ok = await refundFee(c, 'staff');
-      return ok ? `Service fee ${formatGHS(parseFloat(c.fee))} for case ${c.code} refunded (or already was).` : `The fee refund failed; see the case history (STAFF CASE ${c.code}).`;
-    });
-  }
   if (command === 'REFUND') {
-    // The whole extra payment back to the customer. Whose Paystack balance a
-    // split refund comes from isn't documented, so this is a staff decision.
+    // From Shop Ledger's Paystack balance; recovered from the seller's next online payments.
     return withCase(async (c) => {
-      try {
-        await refundTransaction(c.payment_reference);
-        await db.query(`UPDATE refund_cases SET fee_refunded_at = COALESCE(fee_refunded_at, now()) WHERE id = $1`, [c.id]);
-        await logEvent(c.id, 'staff', `Whole extra payment of ${formatGHS(parseFloat(c.total))} refunded to the customer through Paystack.`);
-        await resolveCase(c, 'staff', 'refunded in full by staff');
-        return `Case ${c.code}: ${formatGHS(parseFloat(c.total))} refunded in full through Paystack and the case is resolved. Recover ${formatGHS(parseFloat(c.vendor_share))} from the seller if they keep it.`;
-      } catch (err) {
-        await logEvent(c.id, 'staff', `Full refund failed: ${String(err).slice(0, 200)}`);
-        return `The refund failed: ${String(err).slice(0, 200)}`;
-      }
+      const r = await refundCase(c, 'staff');
+      return r.ok ? `Case ${c.code}: ${formatGHS(parseFloat(c.total))} refunded to the customer. ${formatGHS(parseFloat(c.vendor_share))} will be recovered from the seller's next online payments.` : `Case ${c.code}: ${r.message}`;
     });
   }
   if (command === 'RESOLVE') {
     return withCase(async (c) => {
       const note = more.join(' ').trim() || 'resolved by staff';
-      await resolveCase(c, 'staff', note);
-      const after = await caseByCode(c.code);
-      return `Case ${c.code} resolved. ${after?.fee_refunded_at ? 'Our service fee has been refunded to the customer.' : `Our service fee (${formatGHS(parseFloat(c.fee))}) could NOT be refunded automatically: refund it in the Paystack dashboard, or try STAFF REFUNDFEE ${c.code}.`}`;
+      return (await resolveCase(c, note)) ? `Case ${c.code} closed: ${note}` : `Case ${c.code} was already closed.`;
     });
   }
   if (command === 'PAUSE' || command === 'UNPAUSE') {

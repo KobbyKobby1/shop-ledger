@@ -375,8 +375,9 @@ export function helpPage(p: { q?: string; phone?: string; error?: string }): str
 
 /** A customer's view of a refund case: where it stands and what they can do. */
 export function caseCustomerPage(p: {
-  code: string; shop: string; status: string; vendorShare: number; fee: number; total: number;
-  createdAt: Date; vendorSentAt: Date | null; resolvedAt: Date | null; feeRefunded: boolean; phone: string; message?: string; justPaid?: boolean;
+  code: string; shop: string; status: string; total: number; channel: string | null;
+  refundDueAt: Date | null; refundedAt: Date | null; resolvedAt: Date | null;
+  phone: string; message?: string; justPaid?: boolean;
   /** The case's private token, when the visitor has proven they are the customer. */
   token?: string;
   /** The private link to show the customer (right after paying). */
@@ -384,36 +385,35 @@ export function caseCustomerPage(p: {
 }): string {
   const v = escapeHtml;
   const hidden = `<input type="hidden" name="case" value="${v(p.code)}"><input type="hidden" name="phone" value="${v(p.phone)}">${p.token ? `<input type="hidden" name="t" value="${v(p.token)}">` : ''}`;
-  // "Keep" and "received" would let a seller off the hook, and the seller knows the
-  // case number and the customer's phone. So without the private token, they ask for
-  // the second payment's reference (on the customer's Paystack receipt only).
+  // Keeping it means no refund, so it needs proof only the customer has; without
+  // the private token, the second payment's reference (on their Paystack receipt).
   const proof = p.token
     ? ''
-    : `<label>Reference of your second payment <span class="opt">(on your Paystack receipt, starts with SL-)</span><input name="ref" required maxlength="40" placeholder="SL-..."></label>`;
+    : `<label>Reference of your second payment <span class="opt">(on your Paystack receipt, starts with SL-)</span><input name="ref" required maxlength="80" placeholder="SL-..."></label>`;
   const act = (action: string, label: string, quiet = false, needsProof = false) =>
     `<form method="post" action="/help/case">${hidden}<input type="hidden" name="action" value="${action}">${needsProof ? proof : ''}<button type="submit"${quiet ? ' class="quiet"' : ''}>${label}</button></form>`;
+  const where = p.channel === 'Card' ? 'your card' : p.channel === 'MoMo' ? 'your Mobile Money account' : 'the account you paid with';
+  let heading = 'Your refund case';
   let what = '';
   let actions = '';
-  if (p.status === 'awaiting_vendor') {
-    what = `${v(p.shop)} has been asked to return <b>${money2(p.vendorShare)}</b> to you by Mobile Money, and Shop Ledger will refund the ${money2(p.fee)} service fee. Asked on ${dayText(p.createdAt)}.`;
-    actions = act('keep', 'I meant to buy it twice: keep it as a second order', true, true);
-  } else if (p.status === 'vendor_sent') {
-    what = `${v(p.shop)} says it sent <b>${money2(p.vendorShare)}</b> back to you on ${dayText(p.vendorSentAt)}. Did you receive it?`;
-    actions = act('received', 'Yes, I received it', false, true) + act('not_received', 'No, it hasn’t arrived', true);
-  } else if (p.status === 'escalated') {
-    what = `Shop Ledger staff are handling this personally and will make sure you're refunded. You don't need to do anything; we'll contact you on this number if we need you.`;
-  } else if (p.status === 'resolved') {
-    what = `<span class="ok">Resolved</span> on ${dayText(p.resolvedAt)}. ${p.feeRefunded ? `The ${money2(p.fee)} service fee was refunded to you.` : ''}`;
+  if (p.status === 'awaiting_customer' || p.status === 'awaiting_vendor') {
+    heading = p.justPaid ? 'You’ve already paid for this order' : 'You paid twice for this order';
+    what = `Your second payment of <b>${money2(p.total)}</b> will be refunded to ${where}${p.refundDueAt ? ` automatically on ${dayText(p.refundDueAt)}` : ''}. Want it sooner, or did you mean to buy twice?`;
+    actions = act('refund', 'Refund my second payment now') + act('keep', 'I meant to buy it twice: keep it as a second order', true, true);
+  } else if (p.status === 'refunded' || p.status === 'resolved') {
+    heading = 'Refunded';
+    what = `<span class="ok">Your second payment of ${money2(p.total)} was refunded</span> on ${dayText(p.refundedAt ?? p.resolvedAt)} to ${where}. Mobile Money refunds usually arrive within a day; card refunds can take up to 10 working days, depending on your bank.`;
+  } else if (p.status === 'kept') {
+    heading = 'Kept as a second order';
+    what = `<span class="ok">Kept as a second order</span> on ${dayText(p.resolvedAt)}. No refund is due, and ${v(p.shop)} has been told.`;
   } else {
-    what = `<span class="ok">Kept as a second order</span> on ${dayText(p.resolvedAt)}. No refund is due.`;
+    what = `Shop Ledger staff are handling your refund personally. You don't need to do anything; we'll contact you on this number if we need you.`;
   }
   return layout(`Case ${p.code}`, `
-  <header class="shop"><h1>${p.justPaid ? 'You’ve already paid for this order' : 'Your refund case'}</h1><p>${v(p.shop)}</p></header>
+  <header class="shop"><h1>${heading}</h1><p>${v(p.shop)}</p></header>
   <section class="case" aria-live="polite">
     <div class="code">CASE ${v(p.code)}${p.justPaid ? ' · keep this number' : ''}</div>
-    <h2>${p.justPaid ? `This second payment of ${money2(p.total)} will be refunded.` : 'Where it stands'}</h2>
     <p>${what}</p>
-    <dl><dt>Paid twice</dt><dd>${money2(p.total)}</dd><dt>From the shop</dt><dd>${money2(p.vendorShare)}</dd><dt>Service fee</dt><dd>${money2(p.fee)}</dd></dl>
     ${p.message ? `<p class="ok" role="status">${v(p.message)}</p>` : ''}
   </section>
   <div class="actions">${actions}</div>

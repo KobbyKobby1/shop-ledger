@@ -353,3 +353,20 @@ ALTER TABLE businesses ADD COLUMN IF NOT EXISTS payments_paused BOOLEAN NOT NULL
 -- or to confirm a refund arrived, so a seller who knows the case number and
 -- the customer's phone can't close their own case.
 ALTER TABLE refund_cases ADD COLUMN IF NOT EXISTS customer_token TEXT;
+
+-- Refund cases, platform-led (how payment platforms handle duplicates): the
+-- customer chooses refund or keep; no answer within 48 hours means refund.
+-- Shop Ledger refunds the whole second payment through Paystack, then
+-- recovers the seller's share from their next online payments (recovered).
+ALTER TABLE refund_cases ADD COLUMN IF NOT EXISTS refund_due_at TIMESTAMPTZ;
+ALTER TABLE refund_cases ADD COLUMN IF NOT EXISTS refunded_at TIMESTAMPTZ;
+ALTER TABLE refund_cases ADD COLUMN IF NOT EXISTS recovered NUMERIC(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE refund_cases ALTER COLUMN status SET DEFAULT 'awaiting_customer';
+DO $$ BEGIN
+  ALTER TABLE refund_cases DROP CONSTRAINT IF EXISTS refund_cases_status_check;
+  ALTER TABLE refund_cases ADD CONSTRAINT refund_cases_status_check
+    CHECK (status IN ('awaiting_customer', 'refunded', 'kept', 'escalated', 'resolved', 'awaiting_vendor', 'vendor_sent'));
+END $$;
+-- How much of this link's payment goes to Shop Ledger to recover a refund
+-- (added to our share of the split; the customer pays the same).
+ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS recovery NUMERIC(12,2) NOT NULL DEFAULT 0;

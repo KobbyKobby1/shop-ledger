@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import { db } from '../../db/pool';
+import { recoveryOwed } from '../../payments/cases';
+import { formatGHS } from '../parser';
 import { CommandHandler, Reply } from '../types';
 
 // How long the [Yes, delete everything] button works after DELETE ACCOUNT.
@@ -18,13 +20,15 @@ export const handleDelete: CommandHandler = async (business, rest): Promise<stri
   if (!m) return 'To remove one record, send UNDO (or tap Undo under it). To close your Shop Ledger account and delete everything, send DELETE ACCOUNT.';
   const phone = business.owner_whatsapp_number;
 
-  // A customer who paid twice must be refunded before the shop can go.
+  // Not while a double payment is being settled, or a refund Shop Ledger paid
+  // for this shop is still being recovered.
   const { rows: open } = await db.query<{ code: string }>(
-    `SELECT code FROM refund_cases WHERE business_id = $1 AND status IN ('awaiting_vendor', 'vendor_sent', 'escalated')`,
+    `SELECT code FROM refund_cases WHERE business_id = $1 AND status IN ('awaiting_customer', 'escalated', 'awaiting_vendor', 'vendor_sent')`,
     [business.id]
   );
-  if (open.length) {
-    return `Your account can't be deleted while a refund case is open (${open.map((o) => o.code).join(', ')}). Send CASES to see what's needed, or SUPPORT to talk to us.`;
+  const owed = await recoveryOwed(business.id);
+  if (open.length || owed > 0) {
+    return `Your account can't be deleted yet: ${owed > 0 ? `${formatGHS(owed)} of a refund Shop Ledger paid for you is still to be recovered` : `a refund case is still open (${open.map((o) => o.code).join(', ')})`}. Send CASES for details, or SUPPORT to talk to us.`;
   }
 
   if (!m[1]) {

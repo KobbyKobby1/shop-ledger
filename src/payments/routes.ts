@@ -5,7 +5,7 @@ import { db } from '../db/pool';
 import { findLink, startPayment, completePayment, linkUrl, linkItems, itemText, linkCodeFromReference, CartItem } from './links';
 import { initializeTransaction, isValidPaystackSignature, paystackConfigured, serviceFee, verifyTransaction } from './paystack';
 import { Bill, payPage, receiptPage, messagePage, helpPage, caseCustomerPage, orderHelpPage } from './pages';
-import { caseByCode, customerCanAct, escalateCase, failedProofs, keepAsSecondOrder, logEvent, lookupForCustomer, privateCaseUrl, resolveCase, RefundCase } from './cases';
+import { caseByCode, customerCanAct, failedProofs, keepAsSecondOrder, logEvent, lookupForCustomer, privateCaseUrl, recoveryForCheckout, refundCase, RefundCase } from './cases';
 import { sendWhatsAppMessage } from '../whatsapp/client';
 import { publicUrl } from './pages';
 
@@ -97,11 +97,15 @@ export async function beginCheckout(
   // 128 random bits: a reference can prove who paid (refund cases), so it must not be guessable.
   const reference = `SL-${link.code}-${crypto.randomBytes(16).toString('hex')}`;
   await startPayment(link.code, payer, reference);
+  // Recovering a refund Shop Ledger paid for this seller: our share of this
+  // payment is larger by that much. The customer pays exactly the same.
+  const recovery = link.kind === 'subscription' ? 0 : await recoveryForCheckout(link.business_id, link.id, parseFloat(link.amount));
+  await db.query('UPDATE payment_links SET recovery = $2 WHERE code = $1', [link.code, recovery]);
   const checkout = await initializeTransaction({
     // Paystack requires an email; customers without one get a placeholder tied to their number.
     email: payer.email ?? `${payer.phone}@customers.shopledger.app`,
     totalGhs: parseFloat(link.amount) + parseFloat(link.fee),
-    feeGhs: parseFloat(link.fee),
+    feeGhs: parseFloat(link.fee) + recovery,
     subaccount: link.kind === 'subscription' ? null : link.subaccount,
     reference,
     callbackUrl: `${linkUrl(link.code)}/done`,
@@ -134,11 +138,10 @@ const showCase = (
 ) =>
   res.send(
     caseCustomerPage({
-      code: c.code, shop: c.shop, status: c.status, vendorShare: parseFloat(c.vendor_share), fee: parseFloat(c.fee), total: parseFloat(c.total),
-      createdAt: c.created_at, vendorSentAt: c.vendor_sent_at, resolvedAt: c.resolved_at, feeRefunded: Boolean(c.fee_refunded_at), phone, ...extra,
+      code: c.code, shop: c.shop, status: c.status, total: parseFloat(c.total), channel: c.channel,
+      refundDueAt: c.refund_due_at, refundedAt: c.refunded_at, resolvedAt: c.resolved_at, phone, ...extra,
     })
   );
-
 /** The payment page the customer opens (or their receipt, once paid). */
 paymentsRouter.get('/p/:code', safe(async (req, res) => {
   const link = await findLink(req.params.code);
@@ -257,16 +260,17 @@ paymentsRouter.get('/help/case/:code', safe(async (req, res) => {
 
 /**
  * The customer's choices on a case. Seeing a case needs its number and the
- * customer's phone, but the seller knows both. So the choices that would let a
- * seller off the hook (keep it as a second order; the refund arrived) also need
- * proof only the customer has: the private token or the second payment's
- * reference (customerCanAct). "It hasn't arrived" only ever escalates to staff,
- * so it needs no more. Each action records where it came from.
+ * customer's phone. "Refund now" needs nothing more: a refund can only return
+ * the money to the card or MoMo account it came from. "Keep it as a second
+ * order" means no refund, so it also needs proof only the customer has: the
+ * private token or the second payment's reference (customerCanAct). Every
+ * wrong token or reference counts towards a lockout; each action records
+ * where it came from.
  */
 paymentsRouter.post('/help/case', safe(async (req, res) => {
   const c = await caseByCode(String(req.body?.case ?? ''));
   const token = String(req.body?.t ?? '') || undefined;
-  const ref = String(req.body?.ref ?? '').slice(0, 40) || undefined;
+  const ref = String(req.body?.ref ?? '').slice(0, 80) || undefined;
   const proven = Boolean(c && customerCanAct(c, token, ref, await failedProofs(c.id)));
   // The private token is only handed back when it was the token that proved it, never a reference.
   const tokenOk = Boolean(c && token && customerCanAct(c, token));
@@ -278,28 +282,20 @@ paymentsRouter.post('/help/case', safe(async (req, res) => {
   // Every wrong token or reference counts towards the limit, whatever the action.
   if ((token || ref) && !proven) {
     await logEvent(c.id, 'customer', `Refused: wrong private link or payment reference for "${action || 'view'}" (${from}).`);
-    if (action === 'keep' || action === 'received') {
+    if (action === 'keep') {
       return showCase(res, c, phone, { message: 'That reference doesn’t match your second payment. Check your Paystack receipt, or use the private link from the page you saw after paying.' });
     }
   }
   let message: string | undefined;
-  if ((action === 'keep' || action === 'received') && !proven) {
-    await logEvent(c.id, 'customer', `Refused: "${action}" without the private link or the second payment's reference (${from}).`);
-    return showCase(res, c, phone, { message: 'That reference doesn’t match your second payment. Check your Paystack receipt, or use the private link from the page you saw after paying.' });
-  }
   if (action === 'keep') {
+    if (!proven) return showCase(res, c, phone, { message: 'To keep it, enter the reference of your second payment (on your Paystack receipt).' });
     await logEvent(c.id, 'customer', `Asked to keep the second payment as a second order (${from}).`);
     const r = await keepAsSecondOrder(c.code);
     message = r.message;
     if (r.ok && r.ownerPhone && r.note) await sendWhatsAppMessage(r.ownerPhone, r.note).catch((err) => console.error('Keep notice failed:', err));
-  } else if (action === 'received' && c.status === 'vendor_sent') {
-    await logEvent(c.id, 'customer', `Confirmed the refund arrived (${from}).`);
-    await resolveCase(c, 'customer', 'the customer confirmed they received the refund');
-    message = 'Thank you. Your case is resolved, and the service fee is being refunded to you.';
-  } else if (action === 'not_received' && c.status === 'vendor_sent') {
-    await logEvent(c.id, 'customer', `Said the refund has not arrived (${from}).`);
-    await escalateCase(c, 'customer', 'the customer says the refund has not arrived');
-    message = 'Thank you for telling us. Shop Ledger staff are now handling your case and will make sure you are refunded.';
+  } else if (action === 'refund') {
+    await logEvent(c.id, 'customer', `Asked for the refund now (${from}).`);
+    message = (await refundCase(c, 'customer')).message;
   }
   showCase(res, (await caseByCode(c.code))!, phone, { message, token: tokenOk ? token : undefined });
 }));

@@ -8,7 +8,7 @@ import { startLink, supportLink } from './landing';
 // launch. The business details come from env vars so the text never shows a
 // placeholder: LEGAL_NAME, BUSINESS_ADDRESS, SUPPORT_EMAIL.
 
-export const LAST_UPDATED = '1 November 2026';
+export const LAST_UPDATED = '2 November 2026';
 
 const contact = () => {
   const name = process.env.LEGAL_NAME?.trim() || 'Shop Ledger';
@@ -217,7 +217,7 @@ export function termsPage(): string {
           <li>You receive your full price. The customer pays a service fee of ${fee}% (minimum GHS ${parseFloat(process.env.PLATFORM_FEE_MIN ?? '0.5').toFixed(2)}) on top, shown before they pay; it is kept by Shop Ledger and covers payment processing.</li>
           <li>The sale is between you and your customer. You are responsible for what you sell, its price, delivering it, and dealing with complaints, returns and refunds.</li>
           <li>If a customer disputes a payment or it is reversed (a chargeback), it may be reversed from your payout, and we may share the details of the sale with Paystack to resolve it.</li>
-          <li><strong>Double payments.</strong> If a customer pays twice for the same order, Shop Ledger records one payment and opens a refund case. Unless the customer chooses to keep the second payment as a second order, you must return your share of the second payment to them by Mobile Money within 3 days and confirm it in the chat (<strong>Refund sent</strong>); we refund our service fee. If you don't, we may refund the customer ourselves and recover that amount from you, including from your future payments through Shop Ledger, and we may pause your payment links and shop page until it is settled. You can't delete your account while a refund case is open.</li>
+          <li><strong>Double payments.</strong> If a customer pays twice for the same order, Shop Ledger records one payment and asks the customer whether to refund the second one or keep it as a second order (refunded automatically after 48 hours if they don't answer). If it is refunded, Shop Ledger refunds the whole second payment to the customer from its own balance, tells you, and recovers your share of that payment (which reached your account) by deducting it from your next online payments through Shop Ledger; each deduction appears in your records. If it can't be recovered that way within a reasonable time, you agree to pay it back on request, and we may pause your payment links and shop page until it is settled. You can't delete your account while a refund is being recovered.</li>
           <li>Only sell goods and services that are legal in Ghana, and describe them honestly.</li>
         </ul>`,
       ],
@@ -239,7 +239,7 @@ export function termsPage(): string {
           <li>You are buying from the shop named on the page, not from Shop Ledger. Questions about the goods, delivery, returns and refunds go to that shop.</li>
           <li>The page shows the shop's price, the service fee and the total before you pay. The service fee pays for processing the payment; it is refunded if the payment is reversed in full, and otherwise is not refundable.</li>
           <li>Your payment is processed by Paystack; card and MoMo details go to Paystack, not to us or the shop.</li>
-          <li><strong>Paid twice by mistake?</strong> We detect it automatically and open a refund case; the page you return to shows its number. Follow it, or choose to keep the second payment as a second order, at <a href="/help">/help</a> with the case number and the phone number you paid with. The shop returns its share and we refund the service fee; if the shop doesn't, we step in.</li>
+          <li><strong>Paid twice by mistake?</strong> We detect it automatically: the page you return to shows a case number and lets you get the second payment refunded now, or keep it as a second order if you meant to buy twice. If you do nothing, it is refunded automatically after 48 hours to the card or Mobile Money account you paid with. You can follow it at <a href="/help">/help</a> with the case number and the phone number you paid with.</li>
           <li>The details you type are shared with the shop so they know who paid and can contact or deliver to you. See our <a href="/privacy">Privacy Policy</a>.</li>
         </ul>`,
       ],

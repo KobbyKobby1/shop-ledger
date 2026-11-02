@@ -66,8 +66,8 @@ Bot replies:  Sale #231 recorded
 | Help / menu | `HELP` (or `hi`, `menu`) | `HELP` |
 | Talk to a person | `SUPPORT` (or `HUMAN`, `CONTACT`) | `SUPPORT` |
 | Delete your account | `DELETE ACCOUNT`, then tap the confirm button | `DELETE ACCOUNT` |
-| Refund cases (customer paid twice) | `CASES`, `CASE <number>`, the **Refund sent** button | `CASES` |
-| Staff only (`STAFF_WHATSAPP`) | `STAFF CASES`, `STAFF CASE`, `STAFF REFUNDFEE`, `STAFF REFUND`, `STAFF RESOLVE`, `STAFF PAUSE`/`UNPAUSE` | `STAFF CASES` |
+| Refund cases (customer paid twice) | `CASES`, `CASE <number>` | `CASES` |
+| Staff only (`STAFF_WHATSAPP`) | `STAFF CASES`, `STAFF CASE`, `STAFF REFUND`, `STAFF RESOLVE`, `STAFF PAUSE`/`UNPAUSE` | `STAFF CASES` |
 
 Only the first field or two of each command is required. To skip a middle
 field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
@@ -248,44 +248,44 @@ the promised day. The thresholds are constants in `src/reports/exceptions.ts`.
 
 ### Double payments and refund cases
 
-The system already knows every fact about a double payment (both payments are
-confirmed by Paystack), so nobody has to report or prove it:
+Handled the way payment platforms do: Shop Ledger settles it, not the seller.
+Both payments are confirmed by Paystack, so nothing needs reporting or proving.
 
 - **Every confirmed payment is logged** (`payments`) with Paystack's full
-  answer: amount, time, method, reference and Paystack's transaction id.
-  The log also makes each payment count once, however often it's reported.
+  answer; the log also makes each payment count once however often it's
+  reported.
 - **A second payment for an order already paid opens a case** (`R-7K2D9P`)
-  with a time-stamped history (`case_events`: system, vendor, customer, staff).
-  The vendor gets *Duplicate payment: action required* with the customer's
-  number, the amount to return by MoMo within 3 days and a **Refund sent**
-  button; staff get an alert.
-- **The customer sees it at once:** coming back from that checkout shows
-  *You've already paid for this order* with the case number. At `/help`
-  (case or receipt number + the phone they paid with, nothing else) they can
-  follow the case, choose **I meant to buy it twice** (recorded as a second
-  order, no refund), or confirm the refund arrived (or say it didn't).
-  A double payment we didn't see can be claimed with its reference; it is
-  checked with Paystack, never a screenshot.
-- **Only the customer can close or keep a case.** The case number and phone
-  number let anyone *see* a case, but the seller's alert contains both, so
-  "keep it" and "I received it" also need proof only the customer has: the
-  case's private link (shown only on the page they return to after paying)
-  or the second payment's reference (on their Paystack receipt; sellers'
-  views hide references). Every wrong private link or reference counts, whatever
-  the action; ten lock references out for that case (the private link still
-  works); every attempt is logged with its address and browser. The private
-  link is only shown back to someone who used it, never for a reference.
-  Payment references carry 128 random bits, and the page customers return
-  to after paying is limited to 30 visits a minute per address.
-- **If the vendor doesn't act:** reminders after 1 and 2 days, then the case
-  goes to staff after 3. A customer saying "not received" escalates at once.
-  A vendor can't delete their account with an open case; staff can pause
-  their payment links and shop page (`STAFF PAUSE`).
-- **Refunds:** when a case closes (not kept), our service fee is refunded to
-  the customer through Paystack automatically (`STAFF REFUNDFEE` retries).
-  Refunding the whole payment (`STAFF REFUND`) is a staff decision, because
-  Paystack doesn't document whose balance a split refund comes from.
-- A plan paid twice just adds a second month.
+  with a time-stamped history (`case_events`). **The seller isn't told**
+  while it's open, and the second payment never becomes a sale.
+- **The customer decides.** The page they return to says *You've already
+  paid for this order* with the case number: **Refund my second payment
+  now**, or **I meant to buy it twice** (recorded as a second order; the
+  seller gets a normal new-order alert). No answer within 48 hours means a
+  refund. They can follow it at `/help` (case or receipt number + the phone
+  they paid with); a missed double payment can be claimed with its
+  reference, which is checked with Paystack.
+- **Shop Ledger refunds the whole second payment** through Paystack, from its
+  own balance. Then the seller is told: *Duplicate payment refunded… your
+  share will be deducted from your next online payments. No action is
+  needed.* A failed refund (e.g. too little Paystack balance) goes to staff.
+- **Recovery:** on the seller's next link and shop payments, Shop Ledger's
+  share of the split is larger by what's still owed (never more than the
+  sale), until it's recovered; the customer pays the same. Each deduction
+  is recorded in the seller's books as an expense and shown on the payment
+  alert. `CASES` shows what's left. A seller can't delete their account
+  while anything is owed; staff can `STAFF PAUSE` one.
+- **Only the customer can keep it as a second order:** that needs the
+  case's private link (shown only on the page they return to) or the second
+  payment's reference (on their Paystack receipt; sellers never see
+  references). Every wrong guess counts; ten lock references out for that
+  case; each attempt is logged with its address and browser. Payment
+  references carry 128 random bits, and the return page is limited to 30
+  visits a minute per address. Refunding needs no proof: the money can only
+  go back where it came from.
+- **Staff** (`STAFF_WHATSAPP`): `STAFF CASES`, `STAFF CASE`, `STAFF REFUND`
+  (refund now), `STAFF RESOLVE` (e.g. after refunding in the dashboard),
+  `STAFF PAUSE`/`UNPAUSE`. Keep a float in the Paystack balance for refunds.
+- A plan paid twice adds a second month.
 
 ### Safety and stability
 
@@ -616,7 +616,7 @@ public/                     — files served as-is: og.png (link preview), favic
     pages.ts, routes.ts     — the payment slip, shop page and receipt; the /paystack/webhook route
     shop.ts                 — the shop page routes (/s/<slug>, /s/<slug>/pay)
     limit.ts                — the per-address limit on the public forms
-    cases.ts                — refund cases for double payments: open, remind, escalate, resolve
+    cases.ts                — refund cases for double payments: customer choice, refund, recovery
   whatsapp/
     client.ts               — sends replies, buttons, documents and templates
     notify.ts               — alerts to owners: normal message in the 24h window, template outside it

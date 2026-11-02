@@ -5,7 +5,7 @@ import { getBalance } from '../db/credit';
 import { clearPromise } from '../db/promises';
 import { closestMatch, formatGHS, internationalPhone } from '../commands/parser';
 import { notifyOwner } from '../whatsapp/notify';
-import { announceCase, openCase } from './cases';
+import { applyRecovery, openCase } from './cases';
 import { formatDate } from '../billing/plan';
 import { channelName, serviceFee, VerifiedTransaction } from './paystack';
 
@@ -31,6 +31,7 @@ export interface PaymentLink {
   note: string | null; // storefront orders: where to deliver
   sale_id: string | null; // the (first) sale this link recorded
   credit_payment_id: string | null;
+  recovery: string; // part of this payment kept by Shop Ledger to recover a refund (see cases.ts)
   checkout_url: string | null; // the Paystack checkout last opened, reused for a few minutes
   checkout_at: Date | null;
 }
@@ -335,11 +336,13 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
       };
     }
 
-    // Already paid through another checkout: this one is a double payment.
+    // Already paid through another checkout: this one is a double payment. A
+    // refund case opens; the customer chooses refund or keep on the page they
+    // return to. The seller isn't told until it's settled.
     if (link.status === 'paid') {
       await logPayment(tx, link, 'duplicate');
-      const opened = await openCase(link, tx);
-      return { outcome: 'already' as const, duplicate: opened };
+      await openCase(link, tx);
+      return { outcome: 'already' as const };
     }
 
     // An earlier checkout was the one paid: keep its reference on the link.
@@ -359,17 +362,19 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
       [link.id, rec.saleId, rec.creditPaymentId]
     );
     await logPayment(tx, link, 'recorded');
+    // Part of this payment went to Shop Ledger to recover an earlier refund.
+    const recovered = await applyRecovery(link.business_id, parseFloat(link.recovery ?? '0'), tx.reference);
     return {
       outcome: 'recorded' as const,
       ownerPhone: await ownerOf(),
-      note: rec.note,
+      note: recovered ? `${rec.note}
+${recovered}` : rec.note,
       receiptFor: rec.saleId,
       template: { kind: 'payment' as const, params: [link.payer_name, formatGHS(parseFloat(link.amount)), rec.what] },
     };
   });
 
-  // Tell people after the records are safely saved.
-  if ('duplicate' in result && result.duplicate) await announceCase(result.duplicate);
+  // Tell the seller after the records are safely saved.
   if (result.outcome === 'recorded') {
     const receipt = 'receiptFor' in result && result.receiptFor ? [{ id: `RECEIPT ${result.receiptFor}`, title: 'Send receipt' }] : undefined;
     await notifyOwner(result.ownerPhone!, { text: result.note!, options: receipt }, result.template!).catch((err) => console.error('Payment notice failed:', err));
