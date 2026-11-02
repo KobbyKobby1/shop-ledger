@@ -249,7 +249,7 @@ ${iconTags()}
   .shine i { position:absolute; top:-20%; left:0; width:34%; height:140%; background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.16),rgba(255,255,255,0)); }
   .float-card { position:absolute; z-index:10; display:flex; align-items:center; gap:12px; padding:14px 18px 14px 14px; border-radius:18px;
     background:rgba(255,255,255,.9); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border:1px solid var(--line); box-shadow:0 24px 48px -18px rgba(18,30,66,.35); }
-  .float-card.sales { top:120px; right:-4px; } .float-card.tab { bottom:150px; left:-8px; }
+  .float-card.sales { top:120px; right:-4px; } .float-card.tab { bottom:40px; left:-8px; }
   .float-card .ic { width:42px; height:42px; border-radius:12px; background:#D1FAE5; color:var(--green-d); display:flex; align-items:center; justify-content:center; }
   .float-card .km { width:40px; height:40px; border-radius:50%; background:var(--ink); color:#fff; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:700; }
   .float-card small { display:block; font-size:12px; font-weight:600; color:var(--muted); }
