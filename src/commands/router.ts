@@ -253,7 +253,10 @@ async function onboard(phone: string, text: string): Promise<string | Reply> {
     'Welcome to Shop Ledger 👋',
     'I keep your shop\'s records from WhatsApp: sales, debts, stock and MoMo payments, with reports whenever you ask.',
     '',
-    `By continuing you agree to our terms (${publicUrl()}/terms) and privacy policy (${publicUrl()}/privacy).`,
+    // Links on their own lines: brackets or a full stop right after a link get swallowed into it.
+    'By continuing you agree to our terms and privacy policy:',
+    `${publicUrl()}/terms`,
+    `${publicUrl()}/privacy`,
     '',
     "What's your shop called?",
   ].join('\n');
