@@ -3,6 +3,7 @@ import { db } from '../db/pool';
 import { handleIncomingMessage } from '../commands/router';
 import { devOutbox, sendWhatsAppMessage } from '../whatsapp/client';
 import { touchOwner } from '../whatsapp/notify';
+import { internationalPhone } from '../commands/parser';
 
 // The chat simulator: <PUBLIC_URL>/dev, on only with DEV_CHAT=on. You type as
 // any phone number and get the bot's replies, buttons and files in the
@@ -14,12 +15,14 @@ import { touchOwner } from '../whatsapp/notify';
 export const devChatRouter = Router();
 devChatRouter.use('/dev', express.json({ limit: '10kb' }));
 
-const phoneOk = (p: unknown): p is string => typeof p === 'string' && /^\d{9,15}$/.test(p);
+// 0547307078 and 233547307078 are the same phone, as they are on real WhatsApp.
+const toPhone = (p: unknown) => (typeof p === 'string' ? internationalPhone(p) : null);
 
 /** One message from the "phone", handled exactly as the webhook would. */
 devChatRouter.post('/dev/send', async (req, res) => {
-  const { phone, text } = req.body ?? {};
-  if (!phoneOk(phone) || typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'phone and text needed' });
+  const phone = toPhone(req.body?.phone);
+  const text = req.body?.text;
+  if (!phone || typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'phone and text needed' });
   try {
     await touchOwner(phone);
     await sendWhatsAppMessage(phone, await handleIncomingMessage(phone, text.slice(0, 4096)));
@@ -32,7 +35,7 @@ devChatRouter.post('/dev/send', async (req, res) => {
 
 /** Everything "sent" to a phone since message `after`: replies, alerts, files. */
 devChatRouter.get('/dev/outbox', (req, res) => {
-  const phone = String(req.query.phone ?? '');
+  const phone = toPhone(String(req.query.phone ?? '')) ?? '';
   const after = Number(req.query.after ?? 0);
   res.json(
     devOutbox
@@ -53,8 +56,9 @@ devChatRouter.get('/dev/outbox', (req, res) => {
 
 /** Shortcuts for things that otherwise take days: age records, end the trial, start over. */
 devChatRouter.post('/dev/tools', async (req, res) => {
-  const { phone, action } = req.body ?? {};
-  if (!phoneOk(phone)) return res.status(400).json({ error: 'phone needed' });
+  const phone = toPhone(req.body?.phone);
+  const action = req.body?.action;
+  if (!phone) return res.status(400).json({ error: 'phone needed' });
   const { rows } = await db.query<{ id: string }>('SELECT id FROM businesses WHERE owner_whatsapp_number = $1', [phone]);
   const id = rows[0]?.id;
   if (action === 'reset') {

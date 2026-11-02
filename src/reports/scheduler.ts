@@ -163,5 +163,7 @@ export function startSummaryScheduler(): NodeJS.Timeout[] {
   const reconcile = () => reconcilePayments().catch((err) => console.error('Payment safety-net check failed:', err));
   void run();
   void prune();
+  // Also once at start: a restart mustn't push a missed payment back another 5 minutes.
+  void reconcile();
   return [setInterval(run, 60_000), setInterval(prune, 86_400_000), setInterval(reconcile, 5 * 60_000)];
 }

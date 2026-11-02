@@ -56,13 +56,21 @@ export const handlePayout: CommandHandler = async (business, rest) => {
     const [, code, number] = confirm;
     const provider = (await settlementOptions()).find((o) => o.code === code);
     if (!provider) return USAGE;
-    const accountName = await resolveAccount(number, code);
+    // The name was shown a moment ago; checking it again is only for the label,
+    // so a failed check (e.g. Paystack's test-mode limit) mustn't block saving.
+    const accountName = await resolveAccount(number, code).catch(() => null);
     const { rows } = await db.query<{ paystack_subaccount: string | null }>('SELECT paystack_subaccount FROM businesses WHERE id = $1', [business.id]);
-    const subaccount = await saveSubaccount(
-      { businessName: business.name, bankCode: code, accountNumber: number, phone: business.owner_whatsapp_number },
-      rows[0]?.paystack_subaccount
-    );
-    const label = `${MOMO_NAMES[code] ?? provider.name} ${mask(number)}, ${accountName}`;
+    let subaccount: string;
+    try {
+      subaccount = await saveSubaccount(
+        { businessName: business.name, bankCode: code, accountNumber: number, phone: business.owner_whatsapp_number },
+        rows[0]?.paystack_subaccount
+      );
+    } catch (err) {
+      console.error('Saving payout account failed:', err);
+      return `I couldn't save ${number} as your payout account just now (Paystack didn't accept it). Please try again in a few minutes. If it keeps happening, send SUPPORT.`;
+    }
+    const label = `${MOMO_NAMES[code] ?? provider.name} ${mask(number)}${accountName ? `, ${accountName}` : ''}`;
     await db.query('UPDATE businesses SET paystack_subaccount = $2, payout_label = $3 WHERE id = $1', [business.id, subaccount, label]);
     return `✅ Done. Link payments now go straight to ${label}.\nSend LINK 2 jollof to make your first payment link.`;
   }
@@ -81,7 +89,9 @@ export const handlePayout: CommandHandler = async (business, rest) => {
   let accountName: string;
   try {
     accountName = await resolveAccount(number, provider.code);
-  } catch {
+  } catch (err) {
+    // 429: too many checks (Paystack test mode allows 3 a day), not a wrong number.
+    if (/\(429\)/.test(String(err))) return `I can't check account names right now. Please try again in a little while.`;
     return `${MOMO_NAMES[provider.code] ?? provider.name} couldn’t find an account for ${number}. Please check the number and try again.`;
   }
   const reply: Reply = {
