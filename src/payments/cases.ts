@@ -30,7 +30,7 @@ export interface RefundCase {
   vendor_share: string; // the part that reached the seller (to recover)
   fee: string;
   channel: string | null;
-  status: 'awaiting_customer' | 'refunded' | 'kept' | 'escalated' | 'resolved' | 'awaiting_vendor' | 'vendor_sent';
+  status: 'awaiting_customer' | 'refunding' | 'refunded' | 'kept' | 'escalated' | 'resolved' | 'awaiting_vendor' | 'vendor_sent';
   refund_due_at: Date | null;
   refunded_at: Date | null;
   recovered: string; // recovered so far from the seller's later payments
@@ -208,7 +208,7 @@ export function vendorRefundNotice(c: Pick<RefundCase, 'code' | 'customer_name' 
 /** Records that a case's second payment was refunded, and tells the seller. */
 export async function markRefunded(c: RefundCase, actor: 'system' | 'customer' | 'staff', how: string): Promise<boolean> {
   const { rowCount } = await db.query(
-    `UPDATE refund_cases SET status = 'refunded', refunded_at = now() WHERE id = $1 AND status IN ('awaiting_customer', 'escalated', 'awaiting_vendor', 'vendor_sent')`,
+    `UPDATE refund_cases SET status = 'refunded', refunded_at = now() WHERE id = $1 AND status IN ('refunding', 'awaiting_customer', 'escalated', 'awaiting_vendor', 'vendor_sent')`,
     [c.id]
   );
   if (!rowCount) return false;
@@ -232,20 +232,40 @@ export async function markRefunded(c: RefundCase, actor: 'system' | 'customer' |
  * balance. A failure (e.g. too little balance) goes to staff.
  */
 export async function refundCase(c: RefundCase, actor: 'system' | 'customer' | 'staff'): Promise<{ ok: boolean; message: string }> {
-  if (!['awaiting_customer', 'escalated', 'awaiting_vendor', 'vendor_sent'].includes(c.status)) {
-    return { ok: false, message: c.status === 'refunded' || c.status === 'resolved' ? 'This payment has already been refunded.' : 'This case is closed.' };
+  // Claim the case before asking Paystack: of a simultaneous refund, "keep" or
+  // automatic refund, only one wins (keepAsSecondOrder only acts on an
+  // unclaimed case, and a second refund finds it already claimed).
+  // ponytail: a crash between the claim and Paystack's answer leaves it 'refunding'; staff see it in STAFF CASES.
+  const { rows: claimed } = await db.query<{ status: string }>(
+    `UPDATE refund_cases SET status = 'refunding', refund_due_at = NULL
+     WHERE id = $1 AND status IN ('awaiting_customer', 'escalated', 'awaiting_vendor', 'vendor_sent') RETURNING status`,
+    [c.id]
+  );
+  if (!claimed.length) {
+    const { rows } = await db.query<{ status: string }>('SELECT status FROM refund_cases WHERE id = $1', [c.id]);
+    const now = rows[0]?.status;
+    return {
+      ok: false,
+      message: now === 'refunding' ? 'Your refund is already being processed.'
+        : now === 'refunded' || now === 'resolved' ? 'This payment has already been refunded.'
+        : now === 'kept' ? 'This was kept as a second order, so there is nothing to refund.'
+        : 'This case is closed.',
+    };
   }
   try {
     await refundTransaction(c.payment_reference);
   } catch (err) {
     const why = String(err).slice(0, 200);
     await logEvent(c.id, actor, `Refund through Paystack failed: ${why}`);
-    const { rowCount } = await db.query(`UPDATE refund_cases SET status = 'escalated' WHERE id = $1 AND status <> 'escalated'`, [c.id]);
+    const { rowCount } = await db.query(`UPDATE refund_cases SET status = 'escalated' WHERE id = $1 AND status = 'refunding'`, [c.id]);
     if (rowCount) await logEvent(c.id, 'system', 'Escalated to Shop Ledger staff: the automatic refund failed.');
     await notifyStaff(`Refund failed for case ${c.code} (${c.payment_reference}, ${formatGHS(parseFloat(c.total))}): ${why}. Top up the Paystack balance and send STAFF REFUND ${c.code}, or refund in the Paystack dashboard and send STAFF RESOLVE ${c.code}.`);
     return { ok: false, message: 'We couldn’t complete the refund automatically, so our team is handling it and will make sure you are refunded.' };
   }
-  await markRefunded(c, actor, 'through Paystack');
+  // Paystack has refunded: the case must now say so. If it doesn't, a person must look.
+  if (!(await markRefunded(c, actor, 'through Paystack'))) {
+    await notifyStaff(`Case ${c.code}: Paystack refunded ${c.payment_reference}, but the case could not be marked refunded. Check it with STAFF CASE ${c.code}.`);
+  }
   return { ok: true, message: 'Done. Your second payment is being refunded to the card or Mobile Money account you paid with.' };
 }
 
@@ -388,6 +408,7 @@ export async function reviewCases(): Promise<void> {
 export async function caseDetails(c: RefundCase, forStaff: boolean): Promise<string> {
   const status: Record<RefundCase['status'], string> = {
     awaiting_customer: 'Waiting for the customer to choose refund or keep',
+    refunding: 'Refund being processed',
     refunded: 'Refunded to the customer; recovering from your next payments',
     kept: 'Kept as a second order',
     escalated: 'With Shop Ledger staff',

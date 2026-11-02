@@ -370,3 +370,10 @@ END $$;
 -- How much of this link's payment goes to Shop Ledger to recover a refund
 -- (added to our share of the split; the customer pays the same).
 ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS recovery NUMERIC(12,2) NOT NULL DEFAULT 0;
+-- 'refunding': a refund has claimed the case and Paystack is being asked, so
+-- a simultaneous "keep" or a second refund can't also go through.
+DO $$ BEGIN
+  ALTER TABLE refund_cases DROP CONSTRAINT IF EXISTS refund_cases_status_check;
+  ALTER TABLE refund_cases ADD CONSTRAINT refund_cases_status_check
+    CHECK (status IN ('awaiting_customer', 'refunding', 'refunded', 'kept', 'escalated', 'resolved', 'awaiting_vendor', 'vendor_sent'));
+END $$;

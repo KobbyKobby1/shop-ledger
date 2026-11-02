@@ -400,6 +400,9 @@ export function caseCustomerPage(p: {
     heading = p.justPaid ? 'You’ve already paid for this order' : 'You paid twice for this order';
     what = `Your second payment of <b>${money2(p.total)}</b> will be refunded to ${where}${p.refundDueAt ? ` automatically on ${dayText(p.refundDueAt)}` : ''}. Want it sooner, or did you mean to buy twice?`;
     actions = act('refund', 'Refund my second payment now') + act('keep', 'I meant to buy it twice: keep it as a second order', true, true);
+  } else if (p.status === 'refunding') {
+    heading = 'Refund in progress';
+    what = `Your second payment of <b>${money2(p.total)}</b> is being refunded to ${where}.`;
   } else if (p.status === 'refunded' || p.status === 'resolved') {
     heading = 'Refunded';
     what = `<span class="ok">Your second payment of ${money2(p.total)} was refunded</span> on ${dayText(p.refundedAt ?? p.resolvedAt)} to ${where}. Mobile Money refunds usually arrive within a day; card refunds can take up to 10 working days, depending on your bank.`;

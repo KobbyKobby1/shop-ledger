@@ -27,7 +27,7 @@ export async function handleStaff(rest: string): Promise<string | Reply> {
   if (command === 'CASES') {
     const { rows } = await db.query<RefundCase & { shop: string }>(
       `SELECT c.*, b.name AS shop FROM refund_cases c JOIN businesses b ON b.id = c.business_id
-       WHERE c.status IN ('awaiting_customer', 'escalated', 'refunded', 'awaiting_vendor', 'vendor_sent') ORDER BY (c.status = 'escalated') DESC, c.created_at LIMIT 30`
+       WHERE c.status IN ('awaiting_customer', 'refunding', 'escalated', 'refunded', 'awaiting_vendor', 'vendor_sent') ORDER BY (c.status = 'escalated') DESC, c.created_at LIMIT 30`
     );
     if (!rows.length) return 'No open refund cases. ✅';
     const age = (d: Date) => `${Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000)}d`;
