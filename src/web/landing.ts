@@ -378,10 +378,19 @@ ${iconTags()}
   @media (max-width:600px) {
     .hide-sm { display:none !important; }
     .stage { zoom:.8; }
+    .float-card { gap:9px; padding:10px 14px 10px 10px; border-radius:14px; }
+    .float-card.sales { right:0; } .float-card.tab { left:0; }
+    .float-card .ic, .float-card .km { width:34px; height:34px; }
+    .float-card strong { font-size:17px; }
     .sec { padding-top:72px; padding-bottom:72px; }
     .hero-copy, .feat-head { padding-left:0; }
     .plan { padding:28px; }
     .btn-nav { padding:0 14px; }
+  }
+  /* Narrow phones: the header button becomes the WhatsApp icon (label kept for screen readers). */
+  @media (max-width:400px) {
+    .btn-nav { padding:0 13px; }
+    .btn-nav > span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
   }
 </style></head><body>
 
@@ -455,11 +464,11 @@ ${iconTags()}
         </div></div>
       </div>
     </div></div></div>
-    <div class="float-card sales hide-sm float-b">
+    <div class="float-card sales float-b">
       <span class="ic">${svg('<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>', 22, ' stroke-width="2.2"')}</span>
       <span><small>Today's sales</small><strong class="display" id="sales">GHS 1,360.00</strong></span>
     </div>
-    <div class="float-card tab hide-sm float-c">
+    <div class="float-card tab float-c">
       <span class="km">KM</span>
       <span><small>Kwame's tab</small><span class="tabline" id="tab"><i style="background:#10B981"></i><span style="color:#047857">Settled</span></span></span>
     </div>
