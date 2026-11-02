@@ -1,6 +1,7 @@
 import { escapeHtml, iconTags } from '../payments/pages';
 import { listPrice } from '../billing/plan';
-import { startLink, supportLink } from './landing';
+import { contactNumber, startLink, supportLink } from './landing';
+import { isLocalSetup } from '../whatsapp/client';
 
 // The Privacy Policy (/privacy) and Terms of Service (/terms). Written to match
 // what the code actually does with people's data; change them together when
@@ -18,14 +19,24 @@ const contact = () => {
   return { name, address, email, wa };
 };
 
-/** "email us at x, or message us on WhatsApp" with whatever is configured. */
+/** "+233 24 123 4567" from "233241234567"; other lengths are left as digits. */
+export function displayPhone(digits: string): string {
+  return /^233\d{9}$/.test(digits) ? `+233 ${digits.slice(3, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}` : `+${digits}`;
+}
+
+/** "email x, or WhatsApp us on +233 …" with whatever is configured, number shown. */
 function contactLine(): string {
   const c = contact();
+  const number = contactNumber('SUPPORT_WHATSAPP') ?? contactNumber('WHATSAPP_BOT_NUMBER');
   const ways = [
     c.email ? `email <a href="mailto:${escapeHtml(c.email)}">${escapeHtml(c.email)}</a>` : null,
-    c.wa ? `message us on <a href="${escapeHtml(c.wa)}" rel="noopener">WhatsApp</a>` : null,
+    c.wa && number ? `WhatsApp us on <a href="${escapeHtml(c.wa)}" rel="noopener">${displayPhone(number)}</a>` : null,
   ].filter(Boolean);
-  return ways.length ? ways.join(', or ') : 'message us on the Shop Ledger WhatsApp number';
+  if (ways.length) return ways.join(', or ');
+  // Never a made-up number on the live site; a visible reminder while testing.
+  return isLocalSetup()
+    ? 'WhatsApp us on <mark>+233 XX XXX XXXX (set SUPPORT_WHATSAPP)</mark>'
+    : 'message us on the Shop Ledger WhatsApp number';
 }
 
 /** " Shop Ledger is run by X, address." once LEGAL_NAME is set, else nothing (never "run by Shop Ledger"). */

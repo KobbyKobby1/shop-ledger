@@ -1,5 +1,6 @@
 import { listPrice } from '../billing/plan';
 import { escapeHtml, iconTags, previewTags, publicUrl } from '../payments/pages';
+import { internationalPhone } from '../commands/parser';
 
 // The public home page. Built from the design mockup ("ShopLedger — landing
 // page"): ledger-paper sections, an animated phone showing a real chat, a
@@ -9,15 +10,18 @@ import { escapeHtml, iconTags, previewTags, publicUrl } from '../payments/pages'
 // Plain HTML + CSS; a few lines of script play the phone's chat (it shows the
 // finished chat without them, and with reduced motion).
 
+/** A number from the env in wa.me form (233…), local 0… numbers included, or null. */
+export const contactNumber = (key: 'WHATSAPP_BOT_NUMBER' | 'SUPPORT_WHATSAPP') => internationalPhone(process.env[key] ?? '');
+
 /** wa.me link to the bot with a first message typed in, or null if the number isn't set. */
 export function startLink(): string | null {
-  const number = (process.env.WHATSAPP_BOT_NUMBER ?? '').replace(/\D/g, '');
+  const number = contactNumber('WHATSAPP_BOT_NUMBER');
   return number ? `https://wa.me/${number}?text=${encodeURIComponent('Hi Shop Ledger, I want to start')}` : null;
 }
 
 /** wa.me link to a person (SUPPORT_WHATSAPP), not the bot, or null if not set. */
 export function supportLink(): string | null {
-  const number = (process.env.SUPPORT_WHATSAPP ?? '').replace(/\D/g, '');
+  const number = contactNumber('SUPPORT_WHATSAPP');
   return number ? `https://wa.me/${number}?text=${encodeURIComponent('Hi, I need help with Shop Ledger')}` : null;
 }
 

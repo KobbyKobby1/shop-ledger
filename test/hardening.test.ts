@@ -28,4 +28,15 @@ assert.equal(plain.set['X-Content-Type-Options'], 'nosniff');
 assert.ok(!plain.set['Strict-Transport-Security'], 'no HSTS on plain http (local)');
 assert.ok(headersFor(true).set['Strict-Transport-Security'], 'HSTS over https');
 
-console.log('ok - simulator guard and security headers');
+// Contact numbers: written either way in the env, always a working wa.me number and a readable one.
+const { contactNumber } = require('../src/web/landing');
+const { displayPhone } = require('../src/web/legal');
+process.env.SUPPORT_WHATSAPP = '024 123 4567';
+assert.equal(contactNumber('SUPPORT_WHATSAPP'), '233241234567', 'local 0… number becomes 233…');
+process.env.SUPPORT_WHATSAPP = '+233 24 123 4567';
+assert.equal(contactNumber('SUPPORT_WHATSAPP'), '233241234567');
+delete process.env.SUPPORT_WHATSAPP;
+assert.equal(contactNumber('SUPPORT_WHATSAPP'), null);
+assert.equal(displayPhone('233241234567'), '+233 24 123 4567');
+
+console.log('ok - simulator guard, security headers, contact numbers');
