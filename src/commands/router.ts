@@ -133,7 +133,7 @@ async function handleEdit(business: Business, rest: string, rawMessage: string):
     return typeof reply === 'string' ? `Nothing was changed — ${target.kind} #${target.id} is still saved.\n\n${reply}` : reply;
   }
   const r: Reply = typeof reply === 'string' ? { text: reply } : reply;
-  return { ...r, text: `✏️ Replaced ${target.kind} #${target.id}\n\n${r.text}` };
+  return { ...r, text: `Replaced ${target.kind} #${target.id}\n\n${r.text}` };
 }
 
 // Short or everyday words people type instead of the full command keyword.
@@ -182,7 +182,7 @@ export const MENU: ReplyOption[] = [
   { id: 'PLAN', title: 'My plan' },
 ];
 
-export const HELP_TEXT = `📒 *Here's everything I can do*
+export const HELP_TEXT = `*Here's everything I can do*
 Just tell me what happened, the way you'd tell a friend:
 • sold 3 jollof to Kwame for 90 momo
 • sold 2 jollof to Ama credit
@@ -216,7 +216,7 @@ function greeting(business: Business): Reply {
   const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, hour: 'numeric', hour12: false }).format(new Date()));
   const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   return {
-    text: `${hello}, ${business.name}! 👋\nWhat would you like to do? Pick from the menu, or just tell me what happened, like:\nsold 3 jollof to Kwame for 90 momo`,
+    text: `${hello}, ${business.name}!\nWhat would you like to do? Pick from the menu, or just tell me what happened, like:\nsold 3 jollof to Kwame for 90 momo`,
     options: MENU,
   };
 }
@@ -243,7 +243,7 @@ async function welcome(phone: string, name: string): Promise<Reply> {
       : '';
   return {
     text: [
-      `Welcome, ${business.name}! 🎉 Your Shop Ledger is ready.`,
+      `Welcome, ${business.name}! Your Shop Ledger is ready.`,
       trial,
       'Record your first sale the way you\'d tell a friend:',
       'sold 2 jollof to Ama for 60 momo',
@@ -284,7 +284,7 @@ async function onboard(phone: string, text: string): Promise<string | Reply> {
     [phone, ONBOARDING_HOURS]
   );
   return [
-    'Welcome to Shop Ledger 👋',
+    'Welcome to Shop Ledger',
     'I keep your shop\'s records from WhatsApp: sales, debts, stock and MoMo payments, with reports whenever you ask.',
     '',
     // Links on their own lines: brackets or a full stop right after a link get swallowed into it.
@@ -325,7 +325,7 @@ export async function handleIncomingMessage(from: string, text: string): Promise
     return HELP;
   }
   if (command === 'REGISTER') {
-    return `You're already set up as ${business.name}. 👍 Send HELP to see everything I can do.`;
+    return `You're already set up as ${business.name}. Send HELP to see everything I can do.`;
   }
 
   const handler = HANDLERS[command];
@@ -337,7 +337,7 @@ export async function handleIncomingMessage(from: string, text: string): Promise
       return { text: `Did you mean *${meant}*?`, options: [{ id: fixed!, title: `Yes, ${meant}`.slice(0, 20) }, { id: 'HELP', title: 'Show me everything' }] };
     }
     return {
-      text: `Sorry, I didn't understand "${typed.toLowerCase()}". 🤔\nPick from the menu, or tell me what happened, like: sold 2 jollof to Ama for 60 momo`,
+      text: `Sorry, I didn't understand "${typed.toLowerCase()}".\nPick from the menu, or tell me what happened, like: sold 2 jollof to Ama for 60 momo`,
       options: MENU,
     };
   }

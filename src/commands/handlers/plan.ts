@@ -7,7 +7,7 @@ import { CommandHandler } from '../types';
 /** PLAN -> trial / paid-until / ended, and what it costs. */
 export const handlePlan: CommandHandler = async (business) => {
   const price = priceFor(business);
-  if (!billingOn() || price === null) return 'Shop Ledger is free for you right now. Enjoy! 🎉';
+  if (!billingOn() || price === null) return 'Shop Ledger is free for you right now. Enjoy!';
   const p = planState(business);
   const status =
     p.status === 'trial'
@@ -24,7 +24,7 @@ export const handlePlan: CommandHandler = async (business) => {
 /** SUBSCRIBE -> a payment link for one month (MoMo or card), which extends the plan when paid. */
 export const handleSubscribe: CommandHandler = async (business) => {
   const price = priceFor(business);
-  if (!billingOn() || price === null) return 'Shop Ledger is free for you right now. Nothing to pay. 🎉';
+  if (!billingOn() || price === null) return 'Shop Ledger is free for you right now. Nothing to pay.';
   if (!paystackConfigured()) return 'Payments aren’t set up yet. Please try again later.';
   const p = planState(business);
   const from = p.status === 'expired' ? 'today' : formatDate(p.until);

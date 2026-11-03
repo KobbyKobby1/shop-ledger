@@ -21,7 +21,7 @@ export const handleReceipt: CommandHandler = async (business, rest): Promise<Rep
   const receipt = await getReceipt(business.id, id);
   if (!receipt) return `No sale #${id}. It may have been undone.`;
   return {
-    text: `🧾 Receipt for sale #${receipt.number}. Forward the file below to your customer.`,
+    text: `Receipt for sale #${receipt.number}. Forward the file below to your customer.`,
     document: { filename: `receipt-${receipt.number}.pdf`, data: await receiptPdf(receipt), caption: `${receipt.shop} receipt #${receipt.number}` },
   };
 };

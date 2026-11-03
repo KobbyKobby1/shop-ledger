@@ -65,7 +65,7 @@ export const handleStatement: CommandHandler = async (business, rest): Promise<R
   const pdf = await statementPdf(business.name, range, summary, transactions);
   const slug = business.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'statement';
   return {
-    text: `${summaryText(business.name, range, summary)}\n\n📄 Your full statement (${transactions.length} ${transactions.length === 1 ? 'transaction' : 'transactions'}) is in the file below.`,
+    text: `${summaryText(business.name, range, summary)}\n\nYour full statement (${transactions.length} ${transactions.length === 1 ? 'transaction' : 'transactions'}) is in the file below.`,
     document: {
       filename: `${slug}-statement-${isoDay(range.from)}-to-${isoDay(range.to)}.pdf`,
       data: pdf,
@@ -95,7 +95,7 @@ export const handleExport: CommandHandler = async (business, rest): Promise<Repl
   const undone = all ? txns.filter((t) => t.voided).length : 0;
   return {
     text: [
-      `📊 ${txns.length} transactions (${range.label}) in the file below. It opens in Excel, Google Sheets or WPS.`,
+      `${txns.length} transactions (${range.label}) in the file below. It opens in Excel, Google Sheets or WPS.`,
       all && undone ? `${undone} of them were undone or replaced; the last column says when.` : null,
     ]
       .filter(Boolean)

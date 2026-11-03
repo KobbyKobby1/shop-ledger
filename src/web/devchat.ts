@@ -140,7 +140,8 @@ devChatRouter.get('/dev', (_req, res) => {
       msgs.forEach(function (m) {
         after = Math.max(after, m.id);
         // *bold* the way WhatsApp shows it.
-        var html = links(m.text).replace(/\\*([^*\\n]+)\\*/g, '<b>$1</b>');
+        var html = links(m.text).replace(/\\*([^*\\n]+)\\*/g, '<b>$1</b>')
+          .replace(/\\x60{3}\\n?([\\s\\S]*?)\\n?\\x60{3}/g, '<pre style="margin:4px 0;font:13px/1.45 ui-monospace,Consolas,monospace;white-space:pre">$1</pre>');
         if (m.document) html += '<div class="opts"><a download="' + esc(m.document.filename) + '" href="' + m.document.href + '">📎 ' + esc(m.document.filename) + '</a></div>';
         if (m.options.length) html += '<div class="opts">' + m.options.map(function (o) { return '<button type="button" data-id="' + esc(o.id) + '" title="' + esc(o.description || o.id) + '">' + esc(o.title) + '</button>'; }).join('') + '</div>';
         add('bot', html);

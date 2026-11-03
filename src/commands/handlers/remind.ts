@@ -22,7 +22,7 @@ export const handleRemind: CommandHandler = async (business, rest, rawMessage) =
 
   if (!text) {
     const debtors = await listDebtors(business.id);
-    if (debtors.length === 0) return 'Nobody owes you anything right now. 🎉';
+    if (debtors.length === 0) return 'Nobody owes you anything right now.';
     const total = debtors.reduce((sum, d) => sum + d.balance, 0);
     const reply: Reply = {
       text: `${debtors.length} ${debtors.length === 1 ? 'customer owes' : 'customers owe'} you ${formatGHS(total)}. Who should I remind?`,

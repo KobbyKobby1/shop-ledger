@@ -1,8 +1,8 @@
 import { db } from '../db/pool';
-import { totalOwed, totalOwing } from '../db/credit';
+import { totalOwing, listDebtorsWithAge, ageText, AgedBalance } from '../db/credit';
 import { DayRange, TIMEZONE, addDays, isoDay, formatRange, today } from '../commands/dates';
 import { attentionBlock, getExceptions } from './exceptions';
-import { formatGHS } from '../commands/parser';
+import { formatGHS, internationalPhone } from '../commands/parser';
 
 /** SQL condition: `column` falls within the range's days ($2 = first day, $3 = day after the last). */
 const IN_RANGE = (column: string) =>
@@ -25,10 +25,22 @@ export interface Summary {
   close: { counted: number; expected: number } | null;
   // As of now, not limited to the period:
   owedNow: number;
+  /** Customers who owe now, longest waiting first. */
+  debtors: (AgedBalance & { phone: string | null })[];
   owingNow: number;
   pendingDeliveries: number;
   /** What needs attention now; only for ranges ending today (it's about now, not the past). */
   exceptions: string[] | null;
+}
+
+async function withPhones(businessId: number, debtors: AgedBalance[]) {
+  if (!debtors.length) return [];
+  const { rows } = await db.query<{ id: string; phone: string | null }>(
+    'SELECT id, phone FROM customers WHERE business_id = $1 AND id = ANY($2::bigint[])',
+    [businessId, debtors.map((d) => d.id)]
+  );
+  const phones = new Map(rows.map((r) => [Number(r.id), r.phone]));
+  return debtors.map((d) => ({ ...d, phone: phones.get(d.id) ?? null }));
 }
 
 export async function getSummary(businessId: number, range: DayRange): Promise<Summary> {
@@ -72,7 +84,7 @@ export async function getSummary(businessId: number, range: DayRange): Promise<S
     db.query<{ count: string }>(`SELECT COUNT(*) AS count FROM deliveries WHERE business_id = $1 AND voided_at IS NULL AND status = 'pending'`, [
       businessId,
     ]),
-    totalOwed(businessId),
+    listDebtorsWithAge(businessId),
     totalOwing(businessId),
     singleDay
       ? db.query<{ counted: string; expected: string }>(
@@ -98,7 +110,8 @@ export async function getSummary(businessId: number, range: DayRange): Promise<S
     close: close?.rows[0]
       ? { counted: parseFloat(close.rows[0].counted), expected: parseFloat(close.rows[0].expected) }
       : null,
-    owedNow,
+    owedNow: Math.round(owedNow.reduce((sum, d) => sum + d.balance, 0) * 100) / 100,
+    debtors: await withPhones(businessId, owedNow),
     owingNow,
     pendingDeliveries: Number(pending.rows[0].count),
     exceptions,
@@ -117,49 +130,91 @@ export function closeVerdict(counted: number, expected: number): string {
   return diff < 0 ? `⚠️ You're short by ${formatGHS(-diff)}.` : `⚠️ You have ${formatGHS(diff)} more than expected.`;
 }
 
-/** One line for a report: "balanced ✅" or "GHS 440.00 over ⚠️ (counted 820.00, expected 380.00)". */
-function shortVerdict(counted: number, expected: number): string {
-  const diff = Math.round((counted - expected) * 100) / 100;
-  if (diff === 0) return `balanced ✅`;
-  return `${formatGHS(Math.abs(diff))} ${diff < 0 ? 'short' : 'over'} ⚠️ (counted ${formatGHS(counted)})`;
+/** "0244 000 001" from a stored phone (233… or 0…), or null. */
+function localPhone(phone: string | null): string | null {
+  const intl = phone ? internationalPhone(phone) : null;
+  if (!intl) return null;
+  const local = intl.startsWith('233') ? `0${intl.slice(3)}` : `+${intl}`;
+  return local.length === 10 ? `${local.slice(0, 4)} ${local.slice(4, 7)} ${local.slice(7)}` : local;
 }
 
-/** The WhatsApp text for a summary. */
+const amount = (n: number) => formatGHS(n).replace('GHS ', '');
+
+/**
+ * Label/amount rows in a WhatsApp monospace block, so the money lines up like
+ * a printed statement. Kept narrow (~30 characters) to fit small phones.
+ */
+function moneyTable(rows: ([string, number] | null)[]): string {
+  const live = rows.filter((r): r is [string, number] => r !== null);
+  const labelWidth = Math.max(...live.map(([l]) => l.length));
+  const amountWidth = Math.max(...live.map(([, n]) => amount(n).length));
+  return ['```', ...live.map(([l, n]) => `${l.padEnd(labelWidth)}  ${amount(n).padStart(amountWidth)}`), '```'].join('\n');
+}
+
+/** The WhatsApp text for a summary: plain, aligned and easy to scan; ⚠️ only where action is needed. */
 export function summaryText(businessName: string, range: DayRange, s: Summary): string {
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const top = s.topProducts.map((p, i) => `${i + 1}. ${p.name}: ${formatGHS(p.total)} (${p.quantity} sold)`);
   const anyCredit = s.creditSales > 0 || s.repayments > 0 || s.creditExpenses > 0 || s.supplierPayments > 0;
-  const owed = s.owedNow > 0 ? `customers owe you ${formatGHS(s.owedNow)}` : 'nobody owes you';
-  const owing = s.owingNow > 0 ? `, you owe suppliers ${formatGHS(s.owingNow)}` : '';
-  const waiting = s.pendingDeliveries > 0 ? `, ${plural(s.pendingDeliveries, 'delivery', 'deliveries')} waiting` : '';
-  // The dates after the title, unless the label already is the dates (custom ranges).
-  const dates = formatRange(range.from, range.to) === range.label ? '' : ` (${formatRange(range.from, range.to)})`;
+  const anything = s.salesCount > 0 || s.expensesCount > 0 || anyCredit;
+  // The dates under the title, unless the label already is the dates (custom ranges).
+  const dates = formatRange(range.from, range.to) === range.label ? null : formatRange(range.from, range.to);
+  const diff = s.close ? Math.round((s.close.counted - s.close.expected) * 100) / 100 : 0;
+  const shownDebtors = s.debtors.slice(0, 10);
+
+  // Name and amount on one line, phone and how long under it, all aligned.
+  const debtorRows = shownDebtors.map((d) => {
+    const age = d.oldestUnpaidDays === 0 ? 'since today' : `${ageText(d.oldestUnpaidDays)} ago`;
+    return [d.name.slice(0, 16), amount(d.balance), localPhone(d.phone) ?? 'no number', age];
+  });
+  const nameWidth = Math.max(0, ...debtorRows.map(([n, , p]) => Math.max(n.length, p.length + 2)));
+  const debtWidth = Math.max(0, ...debtorRows.map(([, a, , g]) => Math.max(a.length, g.length)));
+  const debtorTable = ['```', ...debtorRows.map(([n, a, p, g]) => `${n.padEnd(nameWidth)}  ${a.padStart(debtWidth)}\n  ${p.padEnd(nameWidth - 2)}  ${g.padStart(debtWidth)}`), '```'].join('\n');
+
   return [
-    `📊 *${businessName}: ${range.label}*${dates}`,
-    s.exceptions ? `\n${attentionBlock(s.exceptions)}` : null,
+    `*${businessName}*`,
+    [range.label, dates].filter(Boolean).join(', '),
+    s.exceptions?.length ? `\n${attentionBlock(s.exceptions)}` : null,
     '',
-    s.salesCount || s.expensesCount
-      ? `💰 Sales: *${formatGHS(s.sales)}* (${plural(s.salesCount, 'sale', 'sales')})`
-      : 'No sales or expenses recorded yet for this period.',
-    s.creditSales > 0 ? `     ${formatGHS(s.creditSales)} of it on credit` : null,
-    s.expensesCount ? `🧾 Expenses: ${formatGHS(s.expenses)} (${s.expensesCount})` : null,
-    s.creditExpenses > 0 ? `     ${formatGHS(s.creditExpenses)} of it bought on credit` : null,
-    s.salesCount || s.expensesCount ? `📈 Sales minus expenses: *${formatGHS(s.sales - s.expenses)}*` : null,
-    anyCredit
-      ? `\n💵 Money in: ${formatGHS(moneyReceived(s))}${s.repayments > 0 ? ` (incl. ${formatGHS(s.repayments)} debts repaid)` : ''}`
-      : null,
-    anyCredit
-      ? `💸 Money out: ${formatGHS(moneyPaidOut(s))}${s.supplierPayments > 0 ? ` (incl. ${formatGHS(s.supplierPayments)} to suppliers)` : ''}`
-      : null,
+    anything ? '*Money* (GHS)' : null,
+    anything
+      ? moneyTable([
+          [`Sales (${s.salesCount})`, s.sales],
+          s.creditSales > 0 ? ['  on credit', s.creditSales] : null,
+          [`Expenses (${s.expensesCount})`, s.expenses],
+          s.creditExpenses > 0 ? ['  on credit', s.creditExpenses] : null,
+          ['Sales - expenses', s.sales - s.expenses],
+          anyCredit ? ['Money in', moneyReceived(s)] : null,
+          s.repayments > 0 ? ['  debts repaid', s.repayments] : null,
+          anyCredit ? ['Money out', moneyPaidOut(s)] : null,
+          s.supplierPayments > 0 ? ['  to suppliers', s.supplierPayments] : null,
+        ])
+      : 'No sales or expenses recorded for this period.',
     s.close
-      ? `🧮 Cash check: ${shortVerdict(s.close.counted, s.close.expected)}`
+      ? diff === 0
+        ? `Cash check: balanced (counted ${formatGHS(s.close.counted)}).`
+        : `⚠️ Cash check: ${formatGHS(Math.abs(diff))} ${diff < 0 ? 'short' : 'over'} (counted ${formatGHS(s.close.counted)}, expected ${formatGHS(s.close.expected)}).`
       : null,
-    top.length ? `\n🏆 *Best sellers*\n${top.join('\n')}` : null,
     s.customers > 0 || s.deliveriesCompleted > 0
-      ? `\n${[s.customers > 0 ? `👥 ${plural(s.customers, 'customer', 'customers')} served` : null, s.deliveriesCompleted > 0 ? `🛵 ${plural(s.deliveriesCompleted, 'delivery', 'deliveries')} done` : null].filter(Boolean).join(' · ')}`
+      ? '\n' + [s.customers > 0 ? plural(s.customers, 'customer', 'customers') + ' served' : null, s.deliveriesCompleted > 0 ? plural(s.deliveriesCompleted, 'delivery', 'deliveries') + ' done' : null]
+          .filter(Boolean)
+          .join(' · ')
+      : null,
+    s.topProducts.length
+      ? `\n*Best sellers*\n${s.topProducts.map((p, i) => `${i + 1}. ${p.name}: ${formatGHS(p.total)} (${p.quantity} sold)`).join('\n')}`
       : null,
     '',
-    `Right now: ${owed}${owing}${waiting}.`,
+    s.debtors.length
+      ? [
+          `*Who owes you* (GHS)`,
+          `${plural(s.debtors.length, 'customer owes', 'customers owe')} you ${formatGHS(s.owedNow)} in total.`,
+          debtorTable,
+          s.debtors.length > shownDebtors.length ? `…and ${s.debtors.length - shownDebtors.length} more. Send OWED for everyone.` : null,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : 'Nobody owes you money right now.',
+    s.owingNow > 0 ? `\nYou owe suppliers ${formatGHS(s.owingNow)}. Send OWING for details.` : null,
+    s.pendingDeliveries > 0 ? `${plural(s.pendingDeliveries, 'delivery', 'deliveries')} still to be made.` : null,
   ]
     .filter((line) => line !== null)
     .join('\n');

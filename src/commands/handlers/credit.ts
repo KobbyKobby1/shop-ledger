@@ -45,7 +45,7 @@ export const handlePaid: CommandHandler = async (business, rest, rawMessage, ctx
       ? `${customer.name} still owes you ${formatGHS(balance)}.`
       : balance < 0
         ? `That's ${formatGHS(-balance)} more than ${customer.name} owed. I'll keep it as credit towards their next purchase.`
-        : `${customer.name} is all paid up. 🎉`,
+        : `${customer.name} is all paid up.`,
   ].join('\n');
   return afterRecord(text, 'payment', rows[0].id);
 };
@@ -63,12 +63,12 @@ export const handleOwed: CommandHandler = async (business, rest, rawMessage) => 
     const { customer } = resolved;
     if (!customer) return `I don't have a customer called "${name}".`;
     const balance = await getBalance(business.id, customer.id);
-    return balance > 0 ? `${customer.name} owes you *${formatGHS(balance)}*.` : `${customer.name} doesn't owe you anything. 👍`;
+    return balance > 0 ? `${customer.name} owes you *${formatGHS(balance)}*.` : `${customer.name} doesn't owe you anything.`;
   }
 
   // Longest-waiting first: the oldest debts are the ones that go bad.
   const debtors = await listDebtorsWithAge(business.id);
-  if (debtors.length === 0) return "Good news: nobody owes you anything right now. 🎉";
+  if (debtors.length === 0) return "Good news: nobody owes you anything right now.";
 
   const total = debtors.reduce((sum, d) => sum + d.balance, 0);
   return {

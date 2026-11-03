@@ -19,11 +19,11 @@ PAYOUT MTN 0551234567
   const url = shopUrl(await ensureSlug(business));
   const items = await shopItems(business.id);
   if (!items.length) {
-    return `🛍️ Your shop page is ready: ${url}\n\nIt's empty for now, because it shows the things you have a price for. Add some, e.g.\nPRICE jollof small 30, medium 40, large 50`;
+    return `Your shop page is ready: ${url}\n\nIt's empty for now, because it shows the things you have a price for. Add some, e.g.\nPRICE jollof small 30, medium 40, large 50`;
   }
   const products = new Set(items.map((i) => i.name)).size;
   return [
-    `🛍️ Here's your shop page, with ${products} ${products === 1 ? 'product' : 'products'}:`,
+    `Here's your shop page, with ${products} ${products === 1 ? 'product' : 'products'}:`,
     url,
     '',
     "Share it on your WhatsApp status, Instagram bio or ads. Customers pick what they want and pay by MoMo or card. I'll send you each order with their number and delivery address.",

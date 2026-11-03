@@ -236,10 +236,10 @@ export async function recordLinkSale(link: LinkRow, tx: VerifiedTransaction, cus
     }
     let what = items.map(itemText).join(', ');
     const note = [
-      `🛒 *New order!* ${who} paid you *${formatGHS(amount)}* (${method})`,
+      `*New order!* ${who} paid you *${formatGHS(amount)}* (${method})`,
       what,
-      link.note ? `📍 Deliver to: ${link.note}` : null,
-      `📞 +${internationalPhone(link.payer_phone) ?? link.payer_phone}`,
+      link.note ? `Deliver to: ${link.note}` : null,
+      `+${internationalPhone(link.payer_phone) ?? link.payer_phone}`,
       '',
       `I've saved it as sale${ids.length > 1 ? 's' : ''} ${ids.map((id) => `#${id}`).join(', ')}.`,
     ]

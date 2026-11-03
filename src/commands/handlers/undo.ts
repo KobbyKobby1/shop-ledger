@@ -60,7 +60,7 @@ export const handleUndo: CommandHandler = async (business, rest) => {
       options: [{ id: 'UNDO LAST', title: 'My last record' }, ...GROUPS.map((g) => ({ id: `UNDO ${g.plural.toUpperCase()}`, title: g.title }))],
     };
   }
-  if (words[0] === 'keep') return 'No problem, I’ve left it as it is. 👍';
+  if (words[0] === 'keep') return 'No problem, I’ve left it as it is.';
   if (words[0] === 'last') {
     const latest = await findLatest(business.id);
     return latest ? showRecord(business.id, latest) : 'There’s nothing to fix yet: you haven’t recorded anything.';

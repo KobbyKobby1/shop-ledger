@@ -170,9 +170,9 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
     used = sizePrice && Math.abs(sizePrice.price - unit) < 0.005 ? sizePrice : matchPrice(unit, prices);
     if (prices.length === 0) {
       learnPrice = unit;
-      priceNote = `💡 Saved ${product.name} at ${formatGHS(unit)} each.`;
+      priceNote = `Saved ${product.name} at ${formatGHS(unit)} each.`;
     } else if (!used) {
-      priceNote = `💡 ${formatGHS(unit)} each isn't one of your usual ${product.name} prices (${formatPrices(prices)}), so I've recorded what you charged.`;
+      priceNote = `${formatGHS(unit)} each isn't one of your usual ${product.name} prices (${formatPrices(prices)}), so I've recorded what you charged.`;
       extra.push({ id: `PRICE ADD ${product.name} ${unit}`, title: 'Save as new price' });
     }
   }
