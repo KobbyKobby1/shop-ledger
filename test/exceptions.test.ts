@@ -59,9 +59,9 @@ assert.deepEqual(
 );
 
 // The block at the top of a report.
-assert.equal(attentionBlock([]), '✅ Nothing needs attention');
+assert.equal(attentionBlock([]), '✅ All clear: nothing needs your attention.');
 const block = attentionBlock(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
-assert.ok(block.startsWith('NEEDS ATTENTION\n⚠️ a'), 'heading then items');
-assert.ok(block.endsWith('+2 more, send EXCEPTIONS'), 'capped at 5 lines');
+assert.ok(block.startsWith('*Needs your attention*\n⚠️ a'), 'heading then items');
+assert.ok(block.endsWith('…and 2 more. Send EXCEPTIONS to see them all.'), 'capped at 5 lines');
 
 console.log('ok - debt aging and exceptions');

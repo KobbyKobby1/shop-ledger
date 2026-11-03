@@ -42,5 +42,5 @@ export const handlePromise: CommandHandler = async (business, rest, rawMessage) 
   if (balance <= 0) return `${customer.name} doesn't owe you anything right now.`;
 
   await setPromise(business.id, customer.id, isoDay(day));
-  return `Noted: ${customer.name} will pay ${formatGHS(balance)} by ${formatShortDay(dayFromIso(isoDay(day)))}. If they haven't by then, I'll flag it in EXCEPTIONS.`;
+  return `👍 Got it: ${customer.name} promised to pay *${formatGHS(balance)}* by ${formatShortDay(dayFromIso(isoDay(day)))}.\nIf it hasn't come in by then, I'll flag it under Needs attention.`;
 };

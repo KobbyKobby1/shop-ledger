@@ -1,6 +1,7 @@
 import { db, withTransaction } from '../../db/pool';
 import { formatGHS } from '../parser';
-import { CommandHandler } from '../types';
+import { TIMEZONE } from '../dates';
+import { CommandHandler, Reply } from '../types';
 
 // bill = a purchase on credit from a supplier (an expense with on_credit);
 // payout = a payment made to a supplier.
@@ -24,34 +25,145 @@ const TABLES: Record<Kind, string> = {
 // Expenses and bills share a table; this keeps "expense #5" from matching a bill.
 const KIND_FILTER: Partial<Record<Kind, string>> = { expense: 'AND NOT on_credit', bill: 'AND on_credit' };
 
+// The picker's groups, in the order sellers reach for them.
+const GROUPS: { kind: Kind; title: string; plural: string }[] = [
+  { kind: 'sale', title: 'Sales', plural: 'sales' },
+  { kind: 'expense', title: 'Expenses', plural: 'expenses' },
+  { kind: 'payment', title: 'Payments received', plural: 'payments' },
+  { kind: 'stock', title: 'Stock changes', plural: 'stock' },
+  { kind: 'bill', title: 'Supplier bills', plural: 'bills' },
+  { kind: 'payout', title: 'Paid to suppliers', plural: 'payouts' },
+  { kind: 'delivery', title: 'Deliveries', plural: 'deliveries' },
+];
+const LABEL: Record<Kind, string> = {
+  sale: 'Sale', expense: 'Expense', payment: 'Payment', stock: 'Stock change', bill: 'Bill', payout: 'Payment to supplier', delivery: 'Delivery',
+};
+const PAGE = 10; // a WhatsApp list holds 10 rows
+
 /**
- * UNDO              -> removes the most recent sale, expense, bill, stock change,
- *                      delivery, or payment (from a customer or to a supplier)
- * UNDO <kind> <id>  -> removes that exact record (what the Undo button sends,
- *                      so tapping it on an old message can't hit a newer record)
+ * UNDO                -> "What would you like to fix?" (a list of record types)
+ * UNDO SALES          -> your last 10 sales; tap one to see it
+ * UNDO SHOW sale 46   -> that sale, with [Remove it] [Change it] [Keep it]
+ * UNDO LAST           -> your most recent record, same choice
+ * UNDO <kind> <id>    -> removes that exact record (the Undo and Remove buttons,
+ *                        so tapping an old message can't hit a newer record)
  * "Removed" = marked void (voided_at), never deleted, so there's a trace; every
  * read ignores void records. Reverses the record's effect on stock, in one
  * transaction so a record is never voided without its stock being restored.
  */
 export const handleUndo: CommandHandler = async (business, rest) => {
-  let target: RecordRef | null = null;
-  if (rest.trim()) {
-    const [kind, id] = rest.trim().toLowerCase().replace('#', ' ').split(/\s+/);
-    if (!KINDS.includes(kind as Kind) || !/^\d+$/.test(id ?? '')) {
-      return `Couldn't read that. Send UNDO to remove your last record, or e.g. UNDO SALE 12.`;
-    }
-    target = { kind: kind as Kind, id };
-  }
+  const words = rest.trim().toLowerCase().replace('#', ' ').split(/\s+/).filter(Boolean);
 
-  const record = target ?? (await findLatest(business.id));
-  if (!record) return 'Nothing to undo — you have no records yet.';
-  return (
-    (await undoById(business.id, record)) ??
-    (target
-      ? "Couldn't find that record — it may already be undone."
-      : 'That record was already undone. Send UNDO again to remove the one before it.')
-  );
+  if (!words.length) {
+    return {
+      text: 'What would you like to fix? Pick a type and I’ll show you the latest ones.',
+      options: [{ id: 'UNDO LAST', title: 'My last record' }, ...GROUPS.map((g) => ({ id: `UNDO ${g.plural.toUpperCase()}`, title: g.title }))],
+    };
+  }
+  if (words[0] === 'keep') return 'No problem, I’ve left it as it is. 👍';
+  if (words[0] === 'last') {
+    const latest = await findLatest(business.id);
+    return latest ? showRecord(business.id, latest) : 'There’s nothing to fix yet: you haven’t recorded anything.';
+  }
+  if (words[0] === 'show') return showRecord(business.id, { kind: words[1] as Kind, id: words[2] ?? '' });
+
+  const group = GROUPS.find((g) => g.plural === words[0] || g.kind === words[0]);
+  if (group && words.length === 1) return listRecords(business.id, group.kind);
+
+  const [kind, id] = words;
+  if (!KINDS.includes(kind as Kind) || !/^\d+$/.test(id ?? '')) {
+    return { text: 'I didn’t quite get that. Tap below to pick what to fix.', options: [{ id: 'UNDO', title: 'Fix a mistake' }] };
+  }
+  const done = await undoById(business.id, { kind: kind as Kind, id });
+  return done ? `✅ ${done}` : 'I couldn’t find that one. It may already be removed.';
 };
+
+interface RecordSummary {
+  id: string;
+  title: string; // "GHS 60.00 · 2 × jollof"
+  detail: string; // "Kwame · credit"
+  at: Date;
+}
+
+// One query per kind; fixed SQL text, only ids and the business are parameters.
+const SUMMARY_SQL: Record<Kind, string> = {
+  sale: `SELECT s.id, s.amount, COALESCE(s.quantity, 1) AS qty, s.product_name_raw AS what, c.name AS who,
+           CASE WHEN s.payment_method ILIKE 'credit' THEN 'on credit' ELSE s.payment_method END AS how, s.created_at AS at
+         FROM sales s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.business_id = $1 AND s.voided_at IS NULL`,
+  expense: `SELECT e.id, e.amount, NULL AS qty, e.description AS what, NULL AS who, NULL AS how, e.created_at AS at
+         FROM expenses e WHERE e.business_id = $1 AND e.voided_at IS NULL AND NOT e.on_credit`,
+  bill: `SELECT e.id, e.amount, NULL AS qty, e.description AS what, s.name AS who, NULL AS how, e.created_at AS at
+         FROM expenses e LEFT JOIN suppliers s ON s.id = e.supplier_id WHERE e.business_id = $1 AND e.voided_at IS NULL AND e.on_credit`,
+  payment: `SELECT p.id, p.amount, NULL AS qty, NULL AS what, c.name AS who, NULL AS how, p.created_at AS at
+         FROM credit_payments p JOIN customers c ON c.id = p.customer_id WHERE p.business_id = $1 AND p.voided_at IS NULL`,
+  payout: `SELECT p.id, p.amount, NULL AS qty, NULL AS what, s.name AS who, NULL AS how, p.created_at AS at
+         FROM supplier_payments p JOIN suppliers s ON s.id = p.supplier_id WHERE p.business_id = $1 AND p.voided_at IS NULL`,
+  stock: `SELECT m.id, NULL AS amount, m.change_quantity AS qty, m.product_name_raw AS what, NULL AS who, m.movement_type AS how, m.created_at AS at
+         FROM stock_movements m WHERE m.business_id = $1 AND m.voided_at IS NULL`,
+  delivery: `SELECT d.id, d.amount, NULL AS qty, d.location AS what, d.customer_name AS who, d.status AS how, d.created_at AS at
+         FROM deliveries d WHERE d.business_id = $1 AND d.voided_at IS NULL`,
+};
+
+// Each kind's main table alias in SUMMARY_SQL.
+const ALIAS: Record<Kind, string> = { sale: 's', expense: 'e', bill: 'e', payment: 'p', payout: 'p', stock: 'm', delivery: 'd' };
+
+type SummaryRow = { id: string; amount: string | null; qty: string | null; what: string | null; who: string | null; how: string | null; at: Date };
+
+function summarise(kind: Kind, r: SummaryRow): RecordSummary {
+  const money = r.amount !== null ? formatGHS(parseFloat(r.amount)) : null;
+  const qty = r.qty !== null ? parseFloat(r.qty) : 1;
+  // title: what it was (fits a list row); detail: the amount and who.
+  const [title, ...detail] =
+    kind === 'sale' ? [`${qty !== 1 ? `${qty} × ` : ''}${r.what}`, money, r.who, r.how]
+    : kind === 'payment' ? [`From ${r.who}`, money]
+    : kind === 'payout' ? [`To ${r.who}`, money]
+    : kind === 'stock' ? [`${qty > 0 ? '+' : ''}${qty} ${r.what}`, r.how]
+    : kind === 'delivery' ? [`${r.who}`, money, r.what, r.how]
+    : [`${r.what}`, money, r.who];
+  return { id: r.id, title: title!, detail: detail.filter(Boolean).join(' · '), at: r.at };
+}
+
+const WHEN = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+const when = (d: Date) => WHEN.format(d).replace(',', '');
+
+/** The latest PAGE records of one kind as a tappable list. */
+async function listRecords(businessId: number, kind: Kind): Promise<Reply | string> {
+  const { rows } = await db.query<SummaryRow>(`${SUMMARY_SQL[kind]} ORDER BY at DESC, id DESC LIMIT ${PAGE}`, [businessId]);
+  const group = GROUPS.find((g) => g.kind === kind)!;
+  if (!rows.length) return `You don’t have any ${group.title.toLowerCase()} to fix.`;
+  return {
+    text: `Your latest ${group.title.toLowerCase()}, newest first. Tap the one you want to fix.${rows.length === PAGE ? `\n\nOlder one? Send its number, e.g. UNDO SHOW ${kind} ${rows[rows.length - 1].id}` : ''}`,
+    options: rows.map((r) => {
+      const s = summarise(kind, r);
+      return { id: `UNDO SHOW ${kind} ${r.id}`, title: `#${r.id} ${s.title}`.slice(0, 24), description: [s.detail, when(s.at)].filter(Boolean).join(' · ').slice(0, 72) };
+    }),
+  };
+}
+
+/** One record with what can be done to it. */
+async function showRecord(businessId: number, ref: RecordRef): Promise<Reply | string> {
+  if (!KINDS.includes(ref.kind) || !/^\d+$/.test(ref.id)) return 'I couldn’t find that one.';
+  const { rows } = await db.query<SummaryRow>(`${SUMMARY_SQL[ref.kind]} AND ${ALIAS[ref.kind]}.id = $2`, [businessId, ref.id]);
+  if (!rows[0]) return 'I couldn’t find that one. It may already be removed.';
+  const s = summarise(ref.kind, rows[0]);
+  return {
+    text: `${[`*${LABEL[ref.kind]} #${ref.id}*`, s.title, s.detail, when(s.at)].filter(Boolean).join('\n')}\n\nWhat would you like to do?`,
+    options: [
+      { id: `UNDO ${ref.kind} ${ref.id}`, title: 'Remove it' },
+      { id: `EDIT ${ref.kind} #${ref.id}`, title: 'Change it' },
+      { id: 'UNDO KEEP', title: 'Keep it' },
+    ],
+  };
+}
+
+/** What the owner typed to create a record, for "change it" (null if it wasn't typed, e.g. a paid link). */
+export async function typedText(businessId: number, { kind, id }: RecordRef): Promise<string | null> {
+  const { rows } = await db.query<{ raw_message: string }>(
+    `SELECT raw_message FROM ${TABLES[kind]} WHERE id = $1 AND business_id = $2 AND voided_at IS NULL ${KIND_FILTER[kind] ?? ''}`,
+    [id, businessId]
+  );
+  return rows[0]?.raw_message ?? null;
+}
 
 /** The business's most recent record, optionally of one kind. */
 export async function findLatest(businessId: number, kind?: Kind): Promise<RecordRef | null> {
@@ -111,7 +223,7 @@ async function undoRecord(businessId: number, kind: Kind, id: string, reason: st
         [sale.product_id, sale.quantity]
       );
     }
-    return `Undone: sale of ${formatGHS(parseFloat(sale.amount))} (${sale.product_name_raw})`;
+    return `Removed the sale of ${formatGHS(parseFloat(sale.amount))} (${sale.product_name_raw})`;
   }
 
   if (kind === 'expense' || kind === 'bill') {
@@ -124,8 +236,8 @@ async function undoRecord(businessId: number, kind: Kind, id: string, reason: st
     if (!rows[0]) return null;
     const amount = formatGHS(parseFloat(rows[0].amount));
     return kind === 'bill'
-      ? `Undone: bill of ${amount} from ${rows[0].supplier} (${rows[0].description})`
-      : `Undone: expense of ${amount} (${rows[0].description})`;
+      ? `Removed the bill of ${amount} from ${rows[0].supplier} (${rows[0].description})`
+      : `Removed the expense of ${amount} (${rows[0].description})`;
   }
 
   if (kind === 'payout') {
@@ -136,7 +248,7 @@ async function undoRecord(businessId: number, kind: Kind, id: string, reason: st
       [id, businessId, reason]
     );
     if (!rows[0]) return null;
-    return `Undone: payment of ${formatGHS(parseFloat(rows[0].amount))} to ${rows[0].name}`;
+    return `Removed the payment of ${formatGHS(parseFloat(rows[0].amount))} to ${rows[0].name}`;
   }
 
   if (kind === 'stock') {
@@ -154,7 +266,7 @@ async function undoRecord(businessId: number, kind: Kind, id: string, reason: st
         [movement.product_id, change]
       );
     }
-    return `Undone: stock ${change > 0 ? 'added' : 'removed'} (${Math.abs(change)} ${movement.product_name_raw})`;
+    return `Removed the stock change (${change > 0 ? '+' : ''}${change} ${movement.product_name_raw})`;
   }
 
   if (kind === 'payment') {
@@ -165,7 +277,7 @@ async function undoRecord(businessId: number, kind: Kind, id: string, reason: st
       [id, businessId, reason]
     );
     if (!rows[0]) return null;
-    return `Undone: payment of ${formatGHS(parseFloat(rows[0].amount))} from ${rows[0].name}`;
+    return `Removed the payment of ${formatGHS(parseFloat(rows[0].amount))} from ${rows[0].name}`;
   }
 
   const { rows } = await db.query<{ customer_name: string }>(
@@ -173,5 +285,5 @@ async function undoRecord(businessId: number, kind: Kind, id: string, reason: st
     [id, businessId, reason]
   );
   if (!rows[0]) return null;
-  return `Undone: delivery #${id} (${rows[0].customer_name})`;
+  return `Removed the delivery #${id} (${rows[0].customer_name})`;
 }

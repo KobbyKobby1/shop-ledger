@@ -40,13 +40,12 @@ export const handlePaid: CommandHandler = async (business, rest, rawMessage, ctx
   const balance = await getBalance(business.id, customer.id);
   if (balance <= 0) await clearPromise(customer.id);
   const text = [
-    `Payment #${rows[0].id} recorded`,
-    `${customer.name} paid ${formatGHS(amount)}`,
+    `✅ Payment #${rows[0].id} saved: ${customer.name} paid you *${formatGHS(amount)}*`,
     balance > 0
-      ? `Still owes: ${formatGHS(balance)}`
+      ? `${customer.name} still owes you ${formatGHS(balance)}.`
       : balance < 0
-        ? `Paid ${formatGHS(-balance)} more than owed (kept as credit for next time)`
-        : 'All paid up ✅',
+        ? `That's ${formatGHS(-balance)} more than ${customer.name} owed. I'll keep it as credit towards their next purchase.`
+        : `${customer.name} is all paid up. 🎉`,
   ].join('\n');
   return afterRecord(text, 'payment', rows[0].id);
 };
@@ -62,21 +61,25 @@ export const handleOwed: CommandHandler = async (business, rest, rawMessage) => 
     const resolved = await resolveCustomer(business.id, name, rawMessage, false);
     if ('reply' in resolved) return resolved.reply;
     const { customer } = resolved;
-    if (!customer) return `No customer named "${name}".`;
+    if (!customer) return `I don't have a customer called "${name}".`;
     const balance = await getBalance(business.id, customer.id);
-    return balance > 0 ? `${customer.name} owes ${formatGHS(balance)}` : `${customer.name} owes nothing.`;
+    return balance > 0 ? `${customer.name} owes you *${formatGHS(balance)}*.` : `${customer.name} doesn't owe you anything. 👍`;
   }
 
   // Longest-waiting first: the oldest debts are the ones that go bad.
   const debtors = await listDebtorsWithAge(business.id);
-  if (debtors.length === 0) return 'Nobody owes you anything right now.';
+  if (debtors.length === 0) return "Good news: nobody owes you anything right now. 🎉";
 
   const total = debtors.reduce((sum, d) => sum + d.balance, 0);
-  return [
-    'Customers who owe you (oldest debt first):',
-    ...debtors.map((d) => `${d.name} - ${formatGHS(d.balance)} · ${ageText(d.oldestUnpaidDays)}`),
-    `Total: ${formatGHS(total)}`,
-    '',
-    'Send REMIND <name> for a ready-to-send reminder.',
-  ].join('\n');
+  return {
+    text: [
+      `*${debtors.length === 1 ? '1 customer owes' : `${debtors.length} customers owe`} you ${formatGHS(total)}*`,
+      'Longest waiting first:',
+      '',
+      ...debtors.map((d) => `• ${d.name}: ${formatGHS(d.balance)} (${ageText(d.oldestUnpaidDays)})`),
+      '',
+      'Tap below to send someone a friendly reminder with a pay link.',
+    ].join('\n'),
+    options: debtors.slice(0, 3).map((d) => ({ id: `REMIND ${d.name}`, title: `Remind ${d.name}`.slice(0, 20) })),
+  };
 };

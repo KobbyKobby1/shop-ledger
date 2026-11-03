@@ -24,6 +24,11 @@ export const handleStock: CommandHandler = async (business, rest, rawMessage, ct
   await ctx?.beforeSave?.();
 
   const delta = action === 'ADD' ? qty : -qty;
+  // First STOCK for this product: counting starts now. Sales made before it
+  // (e.g. cooked food nobody counted) mustn't eat into the new count.
+  // ponytail: undoing one of those earlier sales later still adds it back.
+  const { rows: tracked } = await db.query('SELECT 1 FROM stock_movements WHERE product_id = $1 AND voided_at IS NULL LIMIT 1', [product.id]);
+  if (!tracked.length) await db.query('UPDATE products SET stock_quantity = 0 WHERE id = $1', [product.id]);
   const updated = await adjustStock(product.id, delta);
 
   const { rows } = await db.query<{ id: string }>(
@@ -34,10 +39,10 @@ export const handleStock: CommandHandler = async (business, rest, rawMessage, ct
   );
 
   const newQty = parseFloat(updated.stock_quantity);
-  const warning = newQty < 0 ? '\n⚠️ Stock is negative — check your records.' : '';
+  const warning = newQty < 0 ? '\n⚠️ That puts it below zero. A sale or stock change may have been typed wrong: send UNDO to check.' : '';
 
   return afterRecord(
-    `Stock change #${rows[0].id} recorded\n${product.name}: ${newQty} in stock${warning}`,
+    `✅ Stock updated: you now have *${newQty} ${product.name}*.${warning}`,
     'stock',
     rows[0].id
   );

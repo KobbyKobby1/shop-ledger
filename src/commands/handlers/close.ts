@@ -69,12 +69,14 @@ export const handleClose: CommandHandler = async (business, rest, rawMessage) =>
   );
 
   return [
-    `End of day — ${day.label}`,
+    `*Cash check: ${day.label}*`,
+    '',
     ...breakdown,
     `You counted: ${formatGHS(counted)}`,
+    '',
     closeVerdict(counted, expected),
     counted !== expected && !startHint
-      ? "\nCheck for a sale or expense that wasn't recorded (UNDO / EDIT fix mistakes), then CLOSE again."
+      ? "A sale or expense may be missing or typed wrong. Fix it with UNDO, then send CLOSE again."
       : null,
     startHint,
   ]

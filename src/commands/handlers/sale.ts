@@ -170,9 +170,9 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
     used = sizePrice && Math.abs(sizePrice.price - unit) < 0.005 ? sizePrice : matchPrice(unit, prices);
     if (prices.length === 0) {
       learnPrice = unit;
-      priceNote = `Saved ${product.name} at ${formatGHS(unit)} each. Next time just send: sold 2 ${product.name}`;
+      priceNote = `💡 Saved ${product.name} at ${formatGHS(unit)} each.`;
     } else if (!used) {
-      priceNote = `${formatGHS(unit)} each isn't one of your ${product.name} prices (${formatPrices(prices)}), so it's recorded as charged.`;
+      priceNote = `💡 ${formatGHS(unit)} each isn't one of your usual ${product.name} prices (${formatPrices(prices)}), so I've recorded what you charged.`;
       extra.push({ id: `PRICE ADD ${product.name} ${unit}`, title: 'Save as new price' });
     }
   }
@@ -194,9 +194,9 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
   const saleId = inserted[0].id;
 
   const [{ rows: totals }, { rows: tracked }] = await Promise.all([
-    db.query<{ total: string }>(
-      `SELECT COALESCE(SUM(amount), 0) AS total FROM sales
-       WHERE business_id = $1 AND voided_at IS NULL AND created_at::date = current_date`,
+    db.query<{ total: string; ever: string }>(
+      `SELECT COALESCE(SUM(amount) FILTER (WHERE created_at::date = current_date), 0) AS total, COUNT(*) AS ever FROM sales
+       WHERE business_id = $1 AND voided_at IS NULL`,
       [business.id]
     ),
     db.query('SELECT 1 FROM stock_movements WHERE product_id = $1 AND voided_at IS NULL LIMIT 1', [product.id]),
@@ -208,8 +208,8 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
   if (tracked.length > 0 && stockLeft <= LOW_STOCK) {
     stockWarning =
       stockLeft <= 0
-        ? `⚠️ ${product.name} is out of stock (${stockLeft}). Send STOCK ADD when you restock.`
-        : `⚠️ Only ${stockLeft} ${product.name} left`;
+        ? `⚠️ You're out of ${product.name} now. When you restock, send e.g. STOCK ADD 20 ${product.name}`
+        : `⚠️ Only ${stockLeft} ${product.name} left.`;
   }
 
   // Price-derived amount with a big quantity: maybe they meant a total.
@@ -222,19 +222,20 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
   }
 
   const unit = round2(amount / lead.quantity);
+  const item = `${lead.quantity !== 1 ? `${lead.quantity} × ` : ''}${product.name}${sizeLabel ? ` (${sizeLabel})` : ''}${lead.quantity !== 1 ? ` @ ${formatGHS(unit)}` : ''}`;
+  // New sellers get a tip on the shorter way to type; after a few sales it's noise.
+  const newSeller = parseInt(totals[0].ever, 10) <= 3;
   const text = [
-    `Sale #${saleId} recorded`,
-    `Amount: ${formatGHS(amount)}`,
-    `Product: ${product.name}${sizeLabel ? ` (${sizeLabel})` : ''}${lead.quantity !== 1 ? ` x${lead.quantity} @ ${formatGHS(unit)}` : ''}`,
-    customer ? `Customer: ${customer.name}` : null,
-    paymentMethod ? `Payment: ${onCredit ? 'Credit' : paymentMethod}` : null,
-    owes !== null && customer ? `${customer.name} now owes: ${formatGHS(owes)}` : null,
-    `Today's sales: ${formatGHS(parseFloat(totals[0].total))}`,
+    `✅ Sale #${saleId} saved: *${formatGHS(amount)}*`,
+    [item, customer?.name, onCredit ? 'on credit' : paymentMethod].filter(Boolean).join(' · '),
+    owes !== null && customer ? `${customer.name} now owes you *${formatGHS(owes)}*` : null,
     stockWarning,
-    priceNote,
-    bigQuantity ? `(That's ${lead.quantity} × ${product.name}. Meant GHS ${lead.quantity} in total? Tap below.)` : null,
+    priceNote && learnPrice !== null && newSeller ? `${priceNote} Next time, "sold 2 ${product.name}" is enough.` : priceNote,
+    bigQuantity ? `That's ${lead.quantity} × ${product.name}. Did you mean GHS ${lead.quantity} in total? Tap below.` : null,
+    '',
+    `Today so far: ${formatGHS(parseFloat(totals[0].total))}`,
   ]
-    .filter(Boolean)
+    .filter((l) => l !== null)
     .join('\n');
   // WhatsApp allows 3 buttons: Undo, one extra, Today's report. Offer the receipt when the slot is free.
   if (!extra.length) extra.push({ id: `RECEIPT ${saleId}`, title: 'Receipt' });

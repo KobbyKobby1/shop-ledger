@@ -85,8 +85,8 @@ export async function getExceptions(businessId: number, now = new Date()): Promi
 
 /** The "NEEDS ATTENTION" block at the top of a report: at most `max` lines. */
 export function attentionBlock(lines: string[], max = 5): string {
-  if (!lines.length) return '✅ Nothing needs attention';
+  if (!lines.length) return '✅ All clear: nothing needs your attention.';
   const shown = lines.slice(0, max).map((l) => `⚠️ ${l}`);
-  const more = lines.length > max ? [`+${lines.length - max} more, send EXCEPTIONS`] : [];
-  return ['NEEDS ATTENTION', ...shown, ...more].join('\n');
+  const more = lines.length > max ? [`…and ${lines.length - max} more. Send EXCEPTIONS to see them all.`] : [];
+  return ['*Needs your attention*', ...shown, ...more].join('\n');
 }

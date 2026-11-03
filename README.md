@@ -61,7 +61,7 @@ Bot replies:  Sale #231 recorded
 | Spreadsheet (CSV) | `EXPORT [period or dates]`, `EXPORT ALL` | `EXPORT LAST MONTH` |
 | Receipt for a customer (PDF) | `RECEIPT [sale id]` | `RECEIPT 231` |
 | Automatic summaries | `SUMMARY <period> ON [time]` | `SUMMARY DAILY ON 21:30`, `SUMMARY OFF` |
-| Undo | `UNDO` (or `UNDO SALE #12`) | `UNDO` |
+| Fix a mistake | `UNDO` (pick from a list), `UNDO SALES`, `EDIT SALE #12 …` | `UNDO` |
 | Fix a record | `EDIT <new details>` (or `EDIT SALE #12 ...`) | `EDIT 150 \| Fried Rice` |
 | Help / menu | `HELP` (or `hi`, `menu`) | `HELP` |
 | Talk to a person | `SUPPORT` (or `HUMAN`, `CONTACT`) | `SUPPORT` |
@@ -78,7 +78,7 @@ field, leave it blank: `SALE 150 | Fried Rice | | MoMo`.
   (`s 150, fried rice, ama, momo`); a comma inside a number like `1,450` stays
   part of the number.
 - **Shortcuts:** `S`/`SOLD` = SALE, `E`/`SPENT` = EXPENSE, `R` = REPORT,
-  `U` = UNDO, `FIX` = EDIT, `HI`/`MENU` = HELP.
+  `U` = UNDO, `FIX` = EDIT; `HI`/`HELLO`/`MENU` get a greeting and the menu.
 - **Either order:** `PRICE Fried Rice 50` = `PRICE 50 Fried Rice`;
   `PAID Kwame 50`, `e 80 gas refill`, `stock add 20 rice`, `sold jollof 30`.
 - **No separators at all** works for sales, the way people talk:
@@ -370,9 +370,11 @@ you count. Sending it again the same day replaces the earlier count.
   receipts ignore void records, and `EXPORT ALL` lists them with the day they
   were undone, so there's always a trail for disputes. A test fails if a new
   query forgets to skip void records.
-- `UNDO` removes your most recent sale, expense, bill, stock change, delivery
-  or payment (either direction) and puts stock back; send it again for the one
-  before.
+- `UNDO` asks what to fix (sales, expenses, payments, stock, supplier bills,
+  payments to suppliers, deliveries, or "my last record"), lists the latest 10
+  of that type, and the one you tap shows **[Remove it] [Change it] [Keep it]**.
+  Shortcuts: `UNDO SALES`, `UNDO SHOW SALE 12`, `UNDO LAST`. Removing puts
+  stock back. **Change it** shows the record as you typed it, ready to correct.
 - `EDIT 40 | gas` replaces your last record, `EDIT SALE 30 | jollof` your last
   sale, `EDIT SALE #231 ...` that exact one (the `#` matters: without it a
   number is part of the new details). If the new details don't make sense,

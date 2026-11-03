@@ -33,11 +33,7 @@ export const handleExpense: CommandHandler = async (business, rest, rawMessage, 
   const todayTotal = parseFloat(rows[0].total);
 
   return afterRecord(
-    [
-      `Expense #${inserted[0].id} recorded`,
-      `${description} - ${formatGHS(amount)}`,
-      `Today's expenses: ${formatGHS(todayTotal)}`,
-    ].join('\n'),
+    [`✅ Expense #${inserted[0].id} saved: *${formatGHS(amount)}*`, description, '', `Spent today so far: ${formatGHS(todayTotal)}`].join('\n'),
     'expense',
     inserted[0].id
   );

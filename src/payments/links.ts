@@ -236,11 +236,12 @@ export async function recordLinkSale(link: LinkRow, tx: VerifiedTransaction, cus
     }
     let what = items.map(itemText).join(', ');
     const note = [
-      `🛒 New order! ${who} paid ${formatGHS(amount)} (${method})`,
+      `🛒 *New order!* ${who} paid you *${formatGHS(amount)}* (${method})`,
       what,
-      `Call them: +${internationalPhone(link.payer_phone) ?? link.payer_phone}`,
-      link.note ? `Deliver to: ${link.note}` : null,
-      `Sale${ids.length > 1 ? 's' : ''} ${ids.map((id) => `#${id}`).join(', ')} recorded and stock updated.`,
+      link.note ? `📍 Deliver to: ${link.note}` : null,
+      `📞 +${internationalPhone(link.payer_phone) ?? link.payer_phone}`,
+      '',
+      `I've saved it as sale${ids.length > 1 ? 's' : ''} ${ids.map((id) => `#${id}`).join(', ')}.`,
     ]
       .filter(Boolean)
       .join('\n');
@@ -256,7 +257,7 @@ export async function recordLinkSale(link: LinkRow, tx: VerifiedTransaction, cus
       [link.business_id, customerId, link.product_id, link.product_name, amount, quantity, method, link.price_label, trail]
     );
     const what = `${quantity !== 1 ? `${quantity} ` : ''}${link.product_name}${link.price_label ? ` (${link.price_label})` : ''}`;
-    const note = `✅ ${who} paid ${formatGHS(amount)} for ${what} (${method}).\nSale #${sale[0].id} recorded and stock updated. Their number is saved.`;
+    const note = `✅ *${who} paid you ${formatGHS(amount)}* for ${what} (${method}).\nI've saved it as sale #${sale[0].id}, and their number is in your customers.`;
     return { note, what, saleId: sale[0].id, creditPaymentId: null as string | null };
   }
   // A debt link: a repayment (a second one simply leaves the customer in credit).

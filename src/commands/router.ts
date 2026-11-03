@@ -1,6 +1,7 @@
 import { findBusinessByPhone, createBusiness, Business } from '../db/businesses';
 import { db, withTransaction } from '../db/pool';
-import { splitCommand } from './parser';
+import { splitCommand, closestMatch } from './parser';
+import { TIMEZONE } from './dates';
 import { handleSale } from './handlers/sale';
 import { handleExpense } from './handlers/expense';
 import { handleStock } from './handlers/stock';
@@ -9,7 +10,7 @@ import { handleCustomer } from './handlers/customer';
 import { handleReport, handleStatement, handleExport } from './handlers/report';
 import { handleReceipt } from './handlers/receipt';
 import { handleSummary } from './handlers/summary';
-import { handleUndo, findLatest, recordExists, undoById, KINDS, Kind, RecordRef } from './handlers/undo';
+import { handleUndo, findLatest, recordExists, undoById, typedText, KINDS, Kind, RecordRef } from './handlers/undo';
 import { handlePrice } from './handlers/price';
 import { handlePaid, handleOwed } from './handlers/credit';
 import { handleOwe, handlePaidTo, handleOwing } from './handlers/payables';
@@ -65,6 +66,17 @@ const HANDLERS: Record<string, CommandHandler> = {
 };
 
 // Which command re-records each kind of record, for EDIT.
+// What a corrected record looks like after "EDIT <KIND> #id", when we can't show the original.
+const EDIT_EXAMPLE: Record<string, string> = {
+  SALE: '2 jollof to Ama for 60 momo',
+  EXPENSE: '80 gas refill',
+  STOCK: 'ADD 20 jollof',
+  DELIVERY: 'Kwame | East Legon | 0551234567 | 40',
+  PAID: 'Kwame 50',
+  OWE: 'Mama Ngozi 500 | flour',
+  PAIDTO: 'Mama Ngozi 200',
+};
+
 const COMMAND_FOR_KIND: Record<Kind, string> = {
   sale: 'SALE',
   expense: 'EXPENSE',
@@ -100,7 +112,14 @@ async function handleEdit(business: Business, rest: string, rawMessage: string):
 
   const command = COMMAND_FOR_KIND[target.kind];
   if (!details) {
-    return `To fix ${target.kind} #${target.id}, send EDIT then the corrected details, as you'd type them after ${command}. e.g.\nEDIT ${command} #${target.id} 150 | Fried Rice`;
+    // Show it the way they typed it, so they only have to change what's wrong.
+    const raw = await typedText(business.id, target);
+    const typed = raw ? splitCommand(raw) : null;
+    const asTyped = typed && (ALIASES[typed.command] ?? typed.command) === command ? typed.rest : null;
+    const head = `EDIT ${target.kind.toUpperCase()} #${target.id}`;
+    return asTyped
+      ? `Here’s ${target.kind} #${target.id} as you recorded it:\n${raw}\n\nSend the corrected version starting with *${head}*, e.g.\n${head} ${asTyped}`
+      : `Send the corrected ${target.kind} starting with *${head}*, the way you’d normally type it. e.g.\n${head} ${EDIT_EXAMPLE[command] ?? '…'}`;
   }
 
   let removed: string | null = null;
@@ -146,10 +165,6 @@ const ALIASES: Record<string, string> = {
   CSV: 'EXPORT',
   RECEIPTS: 'RECEIPT',
   SUMMARIES: 'SUMMARY',
-  MENU: 'HELP',
-  HI: 'HELP',
-  HELLO: 'HELP',
-  START: 'HELP',
 };
 
 // Tapping a row sends its id as a command. Commands sent without details
@@ -163,32 +178,51 @@ export const MENU: ReplyOption[] = [
   { id: 'REPORT MENU', title: 'Reports & statements' },
   { id: 'PRICE', title: 'My prices' },
   { id: 'SHOP', title: 'My shop page' },
-  { id: 'UNDO', title: 'Undo last record' },
+  { id: 'UNDO', title: 'Fix a mistake' },
   { id: 'PLAN', title: 'My plan' },
 ];
 
-export const HELP_TEXT = `Shop Ledger: just type what happened, e.g.
-sold 3 jollof to Kwame for 90 momo
-sold 2 jollof to Ama credit
-e 80 gas refill
+export const HELP_TEXT = `📒 *Here's everything I can do*
+Just tell me what happened, the way you'd tell a friend:
+• sold 3 jollof to Kwame for 90 momo
+• sold 2 jollof to Ama credit
+• e 80 gas refill
 
-Prices: PRICE jollof 30 40 50
-Stock: STOCK ADD 20 jollof
-Owed to you: OWED, PAID Kwame 50, REMIND Kwame, PROMISE Kwame friday
-You owe: OWE Mama Ngozi 500 | flour, PAID TO Mama Ngozi 200
-Get paid: PAYOUT MTN 0551234567, then LINK 2 jollof or SHOP (your shop page)
-Problems: EXCEPTIONS
-Deliveries: DELIVERY | Kwame | East Legon | 0551234567 | 40
-End of day: CLOSE 820 (cash you counted)
-Reports: REPORT, REPORT MONTH, STATEMENT 1/9 - 30/9, EXPORT (Excel), SUMMARY
-Receipt for a customer: RECEIPT 231
-Mistakes: UNDO, or EDIT with the right details
-Your plan: PLAN · A person: SUPPORT`;
+*Customers who owe you*
+OWED · PAID Kwame 50 · REMIND Kwame · PROMISE Kwame friday
+
+*Money you owe suppliers*
+OWE Mama Ngozi 500 | flour · PAID TO Mama Ngozi 200
+
+*Prices and stock*
+PRICE jollof 30 40 50 · STOCK ADD 20 jollof
+
+*Get paid by MoMo*
+PAYOUT MTN 0551234567, then LINK 2 jollof · SHOP (your shop page)
+
+*Reports*
+REPORT · REPORT MONTH · STATEMENT 1/9 - 30/9 · EXPORT · RECEIPT 231
+
+*Everything else*
+CLOSE 820 (end-of-day cash check) · EXCEPTIONS · DELIVERY
+UNDO (fix a mistake) · PLAN · SUPPORT (talk to a person)`;
 
 const HELP: Reply = { text: HELP_TEXT, options: MENU };
 
+// Greetings get a short hello and the menu; HELP gets the full guide.
+const GREETINGS = new Set(['HI', 'HELLO', 'HEY', 'HY', 'HELO', 'HIYA', 'MORNING', 'AFTERNOON', 'EVENING', 'GOOD', 'START', 'MENU']);
+
+function greeting(business: Business): Reply {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, hour: 'numeric', hour12: false }).format(new Date()));
+  const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  return {
+    text: `${hello}, ${business.name}! 👋\nWhat would you like to do? Pick from the menu, or just tell me what happened, like:\nsold 3 jollof to Kwame for 90 momo`,
+    options: MENU,
+  };
+}
+
 // Sign-up: the shop's name must not look like a command or a greeting.
-const COMMAND_WORDS = new Set([...Object.keys(HANDLERS), ...Object.keys(ALIASES), 'HELP', 'REGISTER']);
+const COMMAND_WORDS = new Set([...Object.keys(HANDLERS), ...Object.keys(ALIASES), ...GREETINGS, 'HELP', 'REGISTER']);
 const ONBOARDING_HOURS = 24;
 
 /** Why a shop name won't do, or null if it's fine. */
@@ -286,16 +320,26 @@ export async function handleIncomingMessage(from: string, text: string): Promise
   const { command: typed, rest } = splitCommand(text);
   const command = ALIASES[typed] ?? typed;
 
+  if (GREETINGS.has(typed)) return greeting(business);
   if (command === 'HELP') {
     return HELP;
   }
   if (command === 'REGISTER') {
-    return `You're already registered as ${business.name}. Send HELP to see what you can do.`;
+    return `You're already set up as ${business.name}. 👍 Send HELP to see everything I can do.`;
   }
 
   const handler = HANDLERS[command];
   if (!handler) {
-    return { text: `I didn't recognize "${typed}". Pick from the menu, or send HELP for all commands.`, options: MENU };
+    // A typo of a command ("esport"): offer the fix with one tap.
+    const meant = typed.length >= 3 ? closestMatch(typed, Object.keys(HANDLERS)) : null;
+    const fixed = meant ? `${meant}${text.trim().slice(typed.length)}` : null;
+    if (meant && fixed!.length <= 256) {
+      return { text: `Did you mean *${meant}*?`, options: [{ id: fixed!, title: `Yes, ${meant}`.slice(0, 20) }, { id: 'HELP', title: 'Show me everything' }] };
+    }
+    return {
+      text: `Sorry, I didn't understand "${typed.toLowerCase()}". 🤔\nPick from the menu, or tell me what happened, like: sold 2 jollof to Ama for 60 momo`,
+      options: MENU,
+    };
   }
 
   // Plan lapsed: reading and exporting still work, recording new things waits for renewal.
@@ -312,6 +356,6 @@ export async function handleIncomingMessage(from: string, text: string): Promise
     return await withTransaction(() => handler(business, rest, text));
   } catch (err) {
     console.error(`Error in ${command} handler:`, err);
-    return `Sorry, something went wrong recording that. Please try again, or check the format with HELP.`;
+    return `Sorry, something went wrong on my side and nothing was saved. Please try again in a moment. If it keeps happening, send SUPPORT.`;
   }
 }

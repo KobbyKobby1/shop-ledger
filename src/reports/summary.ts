@@ -113,40 +113,46 @@ export const moneyPaidOut = (s: Summary) => s.expenses - s.creditExpenses + s.su
 /** "✅ Balanced" / "⚠️ Short by GHS 50.00" / "⚠️ Over by GHS 20.00" */
 export function closeVerdict(counted: number, expected: number): string {
   const diff = Math.round((counted - expected) * 100) / 100;
-  if (diff === 0) return '✅ Balanced';
-  return diff < 0 ? `⚠️ Short by ${formatGHS(-diff)}` : `⚠️ Over by ${formatGHS(diff)}`;
+  if (diff === 0) return '✅ It balances. Well done!';
+  return diff < 0 ? `⚠️ You're short by ${formatGHS(-diff)}.` : `⚠️ You have ${formatGHS(diff)} more than expected.`;
 }
 
 /** The WhatsApp text for a summary. */
 export function summaryText(businessName: string, range: DayRange, s: Summary): string {
-  const top = s.topProducts.map((p, i) => `${i + 1}. ${p.name} — ${formatGHS(p.total)} (${p.quantity})`);
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const top = s.topProducts.map((p, i) => `${i + 1}. ${p.name}: ${formatGHS(p.total)} (${p.quantity} sold)`);
   const anyCredit = s.creditSales > 0 || s.repayments > 0 || s.creditExpenses > 0 || s.supplierPayments > 0;
-  const owed = s.owedNow > 0 ? `owed to you ${formatGHS(s.owedNow)}` : 'nobody owes you';
-  const owing = s.owingNow > 0 ? ` · you owe suppliers ${formatGHS(s.owingNow)}` : '';
+  const owed = s.owedNow > 0 ? `customers owe you ${formatGHS(s.owedNow)}` : 'nobody owes you';
+  const owing = s.owingNow > 0 ? `, you owe suppliers ${formatGHS(s.owingNow)}` : '';
+  const waiting = s.pendingDeliveries > 0 ? `, ${plural(s.pendingDeliveries, 'delivery', 'deliveries')} waiting` : '';
+  // The dates after the title, unless the label already is the dates (custom ranges).
+  const dates = formatRange(range.from, range.to) === range.label ? '' : ` (${formatRange(range.from, range.to)})`;
   return [
-    `${businessName.toUpperCase()} — ${range.label.toUpperCase()}`,
-    // The dates under the title, unless the label already is the dates (custom ranges).
-    formatRange(range.from, range.to) === range.label ? null : formatRange(range.from, range.to),
-    s.exceptions ? `
-${attentionBlock(s.exceptions)}` : null,
+    `📊 *${businessName}: ${range.label}*${dates}`,
+    s.exceptions ? `\n${attentionBlock(s.exceptions)}` : null,
     '',
-    `Sales: ${formatGHS(s.sales)} (${s.salesCount})`,
-    s.creditSales > 0 ? `  of which on credit: ${formatGHS(s.creditSales)}` : null,
-    `Expenses: ${formatGHS(s.expenses)} (${s.expensesCount})`,
-    s.creditExpenses > 0 ? `  of which bought on credit: ${formatGHS(s.creditExpenses)}` : null,
-    `Sales minus expenses: ${formatGHS(s.sales - s.expenses)}`,
-    anyCredit ? `Money received: ${formatGHS(moneyReceived(s))}` : null,
-    s.repayments > 0 ? `  incl. credit repaid: ${formatGHS(s.repayments)}` : null,
-    anyCredit ? `Money paid out: ${formatGHS(moneyPaidOut(s))}` : null,
-    s.supplierPayments > 0 ? `  incl. paid to suppliers: ${formatGHS(s.supplierPayments)}` : null,
-    s.close
-      ? `Cash count: ${formatGHS(s.close.counted)} counted vs ${formatGHS(s.close.expected)} expected — ${closeVerdict(s.close.counted, s.close.expected)}`
+    s.salesCount || s.expensesCount
+      ? `💰 Sales: *${formatGHS(s.sales)}* (${plural(s.salesCount, 'sale', 'sales')})`
+      : 'No sales or expenses recorded yet for this period.',
+    s.creditSales > 0 ? `     ${formatGHS(s.creditSales)} of it on credit` : null,
+    s.expensesCount ? `🧾 Expenses: ${formatGHS(s.expenses)} (${s.expensesCount})` : null,
+    s.creditExpenses > 0 ? `     ${formatGHS(s.creditExpenses)} of it bought on credit` : null,
+    s.salesCount || s.expensesCount ? `📈 Sales minus expenses: *${formatGHS(s.sales - s.expenses)}*` : null,
+    anyCredit
+      ? `\n💵 Money in: ${formatGHS(moneyReceived(s))}${s.repayments > 0 ? ` (incl. ${formatGHS(s.repayments)} debts repaid)` : ''}`
       : null,
-    top.length ? `\nTop products:\n${top.join('\n')}` : null,
-    s.customers > 0 ? `Customers served: ${s.customers}` : null,
-    s.deliveriesCompleted > 0 ? `Deliveries completed: ${s.deliveriesCompleted}` : null,
+    anyCredit
+      ? `💸 Money out: ${formatGHS(moneyPaidOut(s))}${s.supplierPayments > 0 ? ` (incl. ${formatGHS(s.supplierPayments)} to suppliers)` : ''}`
+      : null,
+    s.close
+      ? `🧮 Cash check: counted ${formatGHS(s.close.counted)}, expected ${formatGHS(s.close.expected)}. ${closeVerdict(s.close.counted, s.close.expected)}`
+      : null,
+    top.length ? `\n🏆 *Best sellers*\n${top.join('\n')}` : null,
+    s.customers > 0 || s.deliveriesCompleted > 0
+      ? `\n${[s.customers > 0 ? `👥 ${plural(s.customers, 'customer', 'customers')} served` : null, s.deliveriesCompleted > 0 ? `🛵 ${plural(s.deliveriesCompleted, 'delivery', 'deliveries')} done` : null].filter(Boolean).join(' · ')}`
+      : null,
     '',
-    `Right now: ${owed}${owing} · ${s.pendingDeliveries} ${s.pendingDeliveries === 1 ? 'delivery' : 'deliveries'} pending`,
+    `Right now: ${owed}${owing}${waiting}.`,
   ]
     .filter((line) => line !== null)
     .join('\n');

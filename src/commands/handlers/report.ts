@@ -65,7 +65,7 @@ export const handleStatement: CommandHandler = async (business, rest): Promise<R
   const pdf = await statementPdf(business.name, range, summary, transactions);
   const slug = business.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'statement';
   return {
-    text: `${summaryText(business.name, range, summary)}\n\n📄 Full statement (${transactions.length} transactions) attached below.`,
+    text: `${summaryText(business.name, range, summary)}\n\n📄 Your full statement (${transactions.length} ${transactions.length === 1 ? 'transaction' : 'transactions'}) is in the file below.`,
     document: {
       filename: `${slug}-statement-${isoDay(range.from)}-to-${isoDay(range.to)}.pdf`,
       data: pdf,

@@ -81,9 +81,9 @@ PAYOUT MTN 0551234567
   const code = await createSaleLink(business.id, { productId: product.id, productName: product.name, quantity, label, amount });
   const what = `${quantity !== 1 ? `${quantity} × ` : ''}${product.name}${label ? ` (${label})` : ''}`;
   return [
-    `Payment link for ${what}: ${formatGHS(amount)}`,
+    `🔗 Here's your payment link for ${what}: *${formatGHS(amount)}*`,
     linkUrl(code),
     '',
-    'Send it to your customer. When they pay (MoMo or card), the sale records itself, stock updates, and their name and number are saved.',
+    "Send it to your customer. They can pay by MoMo or card, and I'll tell you the moment they do. The sale saves itself.",
   ].join('\n');
 };
