@@ -117,6 +117,13 @@ export function closeVerdict(counted: number, expected: number): string {
   return diff < 0 ? `⚠️ You're short by ${formatGHS(-diff)}.` : `⚠️ You have ${formatGHS(diff)} more than expected.`;
 }
 
+/** One line for a report: "balanced ✅" or "GHS 440.00 over ⚠️ (counted 820.00, expected 380.00)". */
+function shortVerdict(counted: number, expected: number): string {
+  const diff = Math.round((counted - expected) * 100) / 100;
+  if (diff === 0) return `balanced ✅`;
+  return `${formatGHS(Math.abs(diff))} ${diff < 0 ? 'short' : 'over'} ⚠️ (counted ${formatGHS(counted)})`;
+}
+
 /** The WhatsApp text for a summary. */
 export function summaryText(businessName: string, range: DayRange, s: Summary): string {
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -145,7 +152,7 @@ export function summaryText(businessName: string, range: DayRange, s: Summary): 
       ? `💸 Money out: ${formatGHS(moneyPaidOut(s))}${s.supplierPayments > 0 ? ` (incl. ${formatGHS(s.supplierPayments)} to suppliers)` : ''}`
       : null,
     s.close
-      ? `🧮 Cash check: counted ${formatGHS(s.close.counted)}, expected ${formatGHS(s.close.expected)}. ${closeVerdict(s.close.counted, s.close.expected)}`
+      ? `🧮 Cash check: ${shortVerdict(s.close.counted, s.close.expected)}`
       : null,
     top.length ? `\n🏆 *Best sellers*\n${top.join('\n')}` : null,
     s.customers > 0 || s.deliveriesCompleted > 0

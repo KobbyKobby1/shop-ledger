@@ -139,7 +139,8 @@ devChatRouter.get('/dev', (_req, res) => {
     fetch('/dev/outbox?phone=' + encodeURIComponent(phone.value) + '&after=' + after).then(function (r) { return r.json(); }).then(function (msgs) {
       msgs.forEach(function (m) {
         after = Math.max(after, m.id);
-        var html = links(m.text);
+        // *bold* the way WhatsApp shows it.
+        var html = links(m.text).replace(/\\*([^*\\n]+)\\*/g, '<b>$1</b>');
         if (m.document) html += '<div class="opts"><a download="' + esc(m.document.filename) + '" href="' + m.document.href + '">📎 ' + esc(m.document.filename) + '</a></div>';
         if (m.options.length) html += '<div class="opts">' + m.options.map(function (o) { return '<button type="button" data-id="' + esc(o.id) + '" title="' + esc(o.description || o.id) + '">' + esc(o.title) + '</button>'; }).join('') + '</div>';
         add('bot', html);
