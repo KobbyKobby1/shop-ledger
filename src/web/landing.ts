@@ -434,7 +434,7 @@ ${iconTags()}
           <div class="island"></div>
           <div class="status"><span class="clock">9:41</span><span class="sys">
             <svg width="19" height="12" viewBox="0 0 19 12" fill="currentColor" aria-hidden="true"><rect x="0" y="8" width="3.2" height="4" rx="1"/><rect x="5" y="5.5" width="3.2" height="6.5" rx="1"/><rect x="10" y="3" width="3.2" height="9" rx="1"/><rect x="15" y="0" width="3.2" height="12" rx="1"/></svg>
-            <svg width="17" height="12" viewBox="0 0 17 12" fill="currentColor" aria-hidden="true"><path d="M8.5 2.4c2.4 0 4.6.9 6.3 2.5l1.2-1.3A10.6 10.6 0 0 0 8.5.6 10.6 10.6 0 0 0 1 3.6l1.2 1.3a8.8 8.8 0 0 1 6.3-2.5z"/><path d="M8.5 6c1.4 0 2.6.5 3.6 1.4l1.2-1.3a7 7 0 0 0-9.6 0l1.2 1.3c1-.9 2.2-1.4 3.6-1.4z"/><path d="M8.5 9.4c.6 0 1.1.2 1.5.6L8.5 11.7 7 10a2.2 2.2 0 0 1 1.5-.6z"/></svg>
+            <svg width="17" height="12" viewBox="0 0 17 12" aria-hidden="true"><path d="M1.6 4.9a9.8 9.8 0 0 1 13.8 0M4.3 7.6a6 6 0 0 1 8.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8.5 11.8 6.3 9.6a3.1 3.1 0 0 1 4.4 0z" fill="currentColor"/></svg>
             <svg width="27" height="13" viewBox="0 0 27 13" aria-hidden="true"><rect x=".5" y=".5" width="22" height="12" rx="3.6" fill="none" stroke="currentColor" opacity=".38"/><rect x="2.2" y="2.2" width="16.5" height="8.6" rx="2.2" fill="currentColor"/><path d="M24.2 4.4v4.2a2.2 2.2 0 0 0 0-4.2z" fill="currentColor" opacity=".45"/></svg>
           </span></div>
           <div class="chat-head">
