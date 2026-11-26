@@ -5,8 +5,8 @@ process.env.DATABASE_URL ??= 'postgresql://unused@localhost/unused';
 const { statementPdf } = require('../src/reports/statement-pdf');
 
 const summary = { exceptions: null,
-  sales: 150, salesCount: 1, creditSales: 0, expenses: 80, expensesCount: 1, repayments: 0,
-  topProducts: [], customers: 1, deliveriesCompleted: 0, owedNow: 0, pendingDeliveries: 0,
+  sales: 150, salesCount: 1, creditSales: 0, expenses: 80, expensesCount: 1, creditExpenses: 0, repayments: 0, supplierPayments: 0, owingNow: 0, close: null,
+  topProducts: [], customers: 1, deliveriesCompleted: 0, owedNow: 40, debtors: [{ id: 1, name: "Ama", balance: 40, oldestUnpaidDays: 3, phone: "233244000002" }], pendingDeliveries: 0,
 };
 // Enough rows to need several pages.
 const txns = Array.from({ length: 150 }, (_, i) => ({

@@ -63,20 +63,27 @@ export async function getReceipt(businessId: number, saleId: string): Promise<Re
   };
 }
 
-const INK = '#1e2a55';
-const SOFT = '#5a6488';
-const GOLD = '#c9890a';
+
+const INK = '#121E42';
+const SOFT = '#5B6478';
+const RULE = '#E3E6EE';
+const GREEN = '#047857';
+const GREEN_L = '#E9F7F1';
+const AMBER = '#92400E';
+const AMBER_L = '#FEF3C7';
 
 /**
  * The receipt the owner forwards to a customer: a narrow, phone-shaped page
- * with the shop's name large, what was bought, the total, and how it was paid.
- * No internal ids beyond the receipt number.
+ * with the shop's name large, a clear Paid / On credit label, what was bought,
+ * the total and how it was paid. No internal ids beyond the receipt number.
  */
 export function receiptPdf(r: Receipt): Promise<Buffer> {
   const W = 300;
   const M = 24;
-  const H = 262 + r.lines.length * 22 + (r.reference ? 14 : 0);
-  const doc = new PDFDocument({ size: [W, H], margin: M, info: { Title: `${r.shop} receipt ${r.number}` } });
+  const paidBy = r.method && r.method.toLowerCase() !== 'credit';
+  // Page height to fit: header and totals, one row per line, the details at the foot (a reference takes two lines).
+  const H = 236 + r.lines.length * 22 + (r.reference ? 28 : 0) + (r.customer ? 14 : 0) + (paidBy ? 14 : 0);
+  const doc = new PDFDocument({ size: [W, H], margin: M, info: { Title: `${r.shop} receipt ${r.number}`, Author: 'Shop Ledger' } });
   const chunks: Buffer[] = [];
   doc.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
@@ -84,17 +91,29 @@ export function receiptPdf(r: Receipt): Promise<Buffer> {
   const when = new Intl.DateTimeFormat('en-GB', {
     timeZone: TIMEZONE, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
   }).format(r.at);
-  const rule = (dashed: boolean) => {
-    const y = doc.y + 6;
-    if (dashed) doc.dash(3, { space: 3 });
-    doc.moveTo(M, y).lineTo(W - M, y).lineWidth(0.75).strokeColor('#c9cee0').stroke().undash();
-    doc.y = y + 10;
+  const rule = () => {
+    const y = doc.y + 8;
+    doc.moveTo(M, y).lineTo(W - M, y).lineWidth(0.75).strokeColor(RULE).stroke();
+    doc.y = y + 12;
   };
+  const credit = r.method?.toLowerCase() === 'credit';
 
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(18).text(r.shop, M, M, { width: inner });
-  doc.moveDown(0.2).font('Helvetica').fontSize(9).fillColor(SOFT).text(`RECEIPT  #${r.number}`, { characterSpacing: 1 });
-  doc.text(when);
-  rule(false);
+  // The shop: a letter badge and its name.
+  doc.roundedRect(M, M, 34, 34, 9).fillColor(INK).fill();
+  doc.font('Helvetica-Bold').fontSize(16).fillColor('#FFFFFF').text((r.shop.trim()[0] ?? 'S').toUpperCase(), M, M + 10, { width: 34, align: 'center' });
+  doc.fillColor(INK).fontSize(15).text(r.shop, M + 44, M + 2, { width: inner - 44 });
+  doc.font('Helvetica').fontSize(8.5).fillColor(SOFT).text(`Receipt #${r.number} · ${when}`, M + 44, doc.y + 1, { width: inner - 44 });
+  doc.y = Math.max(doc.y, M + 34);
+
+  // Paid, or still to be paid.
+  const label = credit ? 'ON CREDIT · TO BE PAID' : 'PAID';
+  doc.font('Helvetica-Bold').fontSize(8.5);
+  const lw = doc.widthOfString(label, { characterSpacing: 0.8 }) + 16;
+  const ly = doc.y + 12;
+  doc.roundedRect(M, ly, lw, 18, 9).fillColor(credit ? AMBER_L : GREEN_L).fill();
+  doc.fillColor(credit ? AMBER : GREEN).text(label, M + 8, ly + 5, { characterSpacing: 0.8, lineBreak: false });
+  doc.y = ly + 18;
+  rule();
 
   doc.fontSize(10.5).fillColor(INK);
   for (const l of r.lines) {
@@ -104,28 +123,25 @@ export function receiptPdf(r: Receipt): Promise<Buffer> {
     doc.text(money(l.amount), W - M - 90, y, { width: 90, align: 'right' });
     doc.y = Math.max(after, doc.y) + 6;
   }
-  rule(true);
+  rule();
 
   const total = r.lines.reduce((s, l) => s + l.amount, 0);
   const y = doc.y;
-  doc.font('Helvetica-Bold').fontSize(12).text('Total', M, y + 4);
-  doc.fontSize(16).text(money(total), M, y, { width: inner, align: 'right' });
-  const tw = doc.widthOfString(money(total));
-  doc.moveTo(W - M - tw, doc.y + 1).lineTo(W - M, doc.y + 1).lineWidth(2).strokeColor(GOLD).stroke();
-  doc.y += 14;
+  doc.font('Helvetica-Bold').fontSize(11).fillColor(INK).text('Total', M, y + 5);
+  doc.fontSize(18).text(money(total), M, y, { width: inner, align: 'right' });
+  doc.y += 10;
 
   doc.font('Helvetica').fontSize(9.5).fillColor(SOFT);
-  const credit = r.method?.toLowerCase() === 'credit';
-  if (r.method) doc.text(credit ? 'On credit (to be paid)' : `Paid by ${r.method}`, M);
+  if (r.method && !credit) doc.text(`Paid by ${r.method}`, M);
   if (r.customer) doc.text(`Customer: ${r.customer}`, M);
   if (r.reference) doc.text(`Payment reference: ${r.reference}`, M);
-  doc.moveDown(1.2).fillColor(INK).fontSize(10).text('Thank you!', M, doc.y, { width: inner, align: 'center' });
-  // The shop's name is the star of its receipt; ours stays small at the foot.
+  doc.moveDown(1.4).fillColor(INK).font('Helvetica-Bold').fontSize(10.5).text('Thank you!', M, doc.y, { width: inner, align: 'center' });
+  // The shop is the star of its receipt; ours stays small at the foot.
   const foot = 'Recorded with Shop Ledger';
-  doc.fontSize(7.5).fillColor(SOFT);
+  doc.font('Helvetica').fontSize(7.5).fillColor(SOFT);
   const fw = doc.widthOfString(foot) + (SYMBOL ? 13 : 0);
   const fx = M + (inner - fw) / 2;
-  const fy = doc.y + 2;
+  const fy = doc.y + 4;
   if (SYMBOL) doc.image(SYMBOL, fx, fy - 1.5, { width: 10, height: 10 });
   doc.text(foot, fx + (SYMBOL ? 13 : 0), fy, { lineBreak: false });
 
