@@ -55,7 +55,7 @@ ${iconTags()}
   a { color:var(--ink); } a:hover { color:var(--green-d); }
   ${PAGE_CSS}
 </style></head><body>
-<header><div class="in"><a class="brand" href="/"><img src="/brand/symbol-colour.svg" alt="" width="36" height="36">Shop <span class="led">Ledger</span></a>
+<header><div class="in"><a class="brand" href="/"><img src="/brand/symbol-colour.svg" alt="" width="36" height="36"><span>Shop <span class="led">Ledger</span></span></a>
   ${start ? `<a class="btn btn-green" style="min-height:44px;padding:0 16px;font-size:15px" href="${escapeHtml(start)}" rel="noopener">Start free</a>` : ''}</div></header>
 <main>${body}</main>
 ${script}

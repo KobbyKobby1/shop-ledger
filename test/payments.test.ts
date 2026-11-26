@@ -25,7 +25,7 @@ assert.ok(!page.includes('<script>') && !page.includes('<b>Kitchen'), 'payment p
 assert.ok(page.includes('GHS 100.00') && page.includes('Service fee') && page.includes('GHS 3.00'), 'page shows the vendor price and the fee');
 assert.ok(page.includes('Pay GHS 103.00'), 'the button charges price + fee');
 const receipt = receiptPage({ bill, payer: 'Ama', paidAt: new Date('2026-10-09T17:50:00Z'), reference: 'abc' });
-assert.ok(receipt.includes('PAID') && receipt.includes('GHS 103.00'), 'receipt is the stamped slip with the total');
+assert.ok(receipt.includes('Payment received') && receipt.includes('GHS 103.00'), 'receipt says paid, with the total');
 
 // The service fee: 3% by default, never under GHS 0.50.
 assert.equal(serviceFee(100), 3);
