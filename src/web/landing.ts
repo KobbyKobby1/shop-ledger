@@ -85,6 +85,29 @@ const FAQ: [string, string][] = [
 
 const TICKER = ['sold 5 bags rice paid cash', 'REPORT TODAY', 'sold 2 jollof to Ama credit', 'CLOSE 820', 'REMIND Kwame', 'PROMISE Kwame friday', 'SHOP', 'UNDO'];
 
+/**
+ * The three ways to pay for Pro, one card each: weekly for income that comes
+ * and goes, monthly (the founding price), 3 months in one payment. Prices
+ * follow the monthly price, so a new PLAN_PRICE_GHS updates all three.
+ */
+export function tiers(monthly: number): string {
+  const ghs = (n: number) => `GH₵ ${Number.isInteger(n) ? n : n.toFixed(2)}`;
+  const week = periodPrice(monthly, 'week');
+  const quarter = periodPrice(monthly, 'quarter');
+  const saving = Math.round(monthly * 3 - quarter);
+  const card = (cls: string, name: string, amount: number, per: string, badge: string | null, note: string) =>
+    `<div class="tier${cls}">
+      <div class="tier-top"><span class="tier-name display">${name}</span>${badge ? `<span class="tier-badge">${badge}</span>` : ''}</div>
+      <div class="tier-amount"><b class="display">${ghs(amount)}</b><span>${per}</span></div>
+      <p class="pretty">${note}</p>
+    </div>`;
+  return `<div class="tiers">
+    ${card('', 'Weekly', week, '/ week', null, 'For when sales come and go. Pay by MoMo one week at a time.')}
+    ${card(' featured', 'Monthly', monthly, '/ month', 'Founding price', `The everyday choice: about ${ghs(Math.round((monthly / 30) * 100) / 100)} a day, kept for your first year.`)}
+    ${card('', '3 months', quarter, '/ 3 months', saving > 0 ? `Save ${ghs(saving)}` : null, 'One payment covers a whole quarter. No reminders until it ends.')}
+  </div>`;
+}
+
 export function landingPage(): string {
   const start = startLink();
   const support = supportLink();
@@ -299,6 +322,19 @@ ${iconTags()}
   .lift-icon { transition:transform 200ms cubic-bezier(0.23,1,0.32,1); }
 
   /* Pricing */
+  /* The three Pro prices, one card each; monthly stands out. */
+  .tiers { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:16px; margin-bottom:24px; }
+  .tier { display:flex; flex-direction:column; gap:10px; padding:26px; border-radius:24px; background:var(--paper); border:1px solid var(--line-2); }
+  .tier.featured { background:var(--ink); color:#fff; border-color:var(--ink); box-shadow:0 24px 48px -20px rgba(18,30,66,.45); }
+  .tier-top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
+  .tier-name { font-size:18px; font-weight:700; }
+  .tier-badge { padding:4px 10px; border-radius:999px; background:#D1FAE5; color:var(--green-d); font-size:12px; font-weight:700; }
+  .tier.featured .tier-badge { background:var(--mint-l); color:#002113; }
+  .tier-amount { display:flex; align-items:baseline; gap:8px; }
+  .tier-amount b { font-size:clamp(2.4rem,3vw + 1rem,3.2rem); font-weight:800; letter-spacing:-.04em; line-height:1; }
+  .tier-amount span { font-size:16px; color:var(--muted); } .tier.featured .tier-amount span { color:#AEB8E0; }
+  .tier p { margin:0; font-size:15px; line-height:1.5; color:var(--text); } .tier.featured p { color:#C9D1EC; }
+  .plan .incl { margin:0 0 6px; font-size:24px; letter-spacing:-.02em; }
   .price-row { display:flex; flex-wrap:wrap; gap:24px; align-items:stretch; }
   .plan { flex:7 1 460px; min-width:0; position:relative; overflow:hidden; display:flex; flex-direction:column; gap:28px; padding:40px; border-radius:28px; color:#fff;
     box-shadow:0 40px 80px -40px rgba(18,30,66,.7); }
@@ -532,11 +568,15 @@ ${iconTags()}
     <h2 class="display text-balance">Free to start. Pro when it pays for itself.</h2>
     <p class="pretty">Recording, reports and debts are free for good. Pro adds the tools that bring money in. No commission on your cash sales.</p>
   </div>
+  ${price !== null ? tiers(price) : ''}
   <div class="price-row">
     <div class="plan ledger-dark">
-      <div class="plan-top"><span class="badge">SHOP LEDGER PRO</span>${price !== null ? `<span class="locked">${svg(ICON.lock, 16)}Founding price kept for 1 year</span>` : ''}</div>
-      <div><div class="amount"><b class="display">${priceText}</b><span>${price !== null ? '/ month' : 'while we launch'}</span></div>
-        ${price !== null ? `<div class="trial">or GH₵ ${periodPrice(price, 'week')} a week · GH₵ ${periodPrice(price, 'quarter')} for 3 months. 14 days free, no card needed.</div>` : ''}</div>
+      <div class="plan-top"><span class="badge">SHOP LEDGER PRO</span></div>
+      ${
+        price !== null
+          ? `<div><h3 class="display incl">What every Pro plan includes</h3><div class="trial">Start with 14 days free, no card needed. Choose weekly, monthly or 3 months in the chat when you're ready.</div></div>`
+          : `<div><div class="amount"><b class="display">${priceText}</b><span>while we launch</span></div></div>`
+      }
       <ul>
         <li>${svg(ICON.check, 22)}Payment links: MoMo or card, confirmed for you, so no fake screenshots</li>
         <li>${svg(ICON.check, 22)}Debt reminders with a pay link that records itself</li>

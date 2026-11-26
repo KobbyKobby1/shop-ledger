@@ -1,6 +1,6 @@
 import { listPrice, periodPrice } from '../billing/plan';
 import { escapeHtml, iconTags, previewTags } from '../payments/pages';
-import { startLink } from './landing';
+import { startLink, tiers } from './landing';
 
 // Two public pages in the landing page's look:
 //   /plans  Free vs Pro, side by side, with the week / month / 3-month prices.
@@ -76,6 +76,17 @@ const PLANS_CSS = `
   .plan .btn { margin-top:auto; }
   .badge { align-self:flex-start; padding:5px 11px; border-radius:999px; background:rgba(78,222,163,.16); color:var(--mint); font-size:12px; font-weight:700; letter-spacing:.06em; }
   .notes { margin-top:28px; display:grid; gap:10px; }
+  .tiers-head { margin:40px 0 16px; font-size:24px; letter-spacing:-.02em; }
+  .tiers { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:16px; }
+  .tier { display:flex; flex-direction:column; gap:10px; padding:24px; border-radius:20px; background:#fff; border:1px solid var(--line); }
+  .tier.featured { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .tier-top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
+  .tier-name { font-size:17px; font-weight:700; }
+  .tier-badge { padding:4px 10px; border-radius:999px; background:#D1FAE5; color:var(--green-d); font-size:12px; font-weight:700; }
+  .tier.featured .tier-badge { background:#6FFBBE; color:#002113; }
+  .tier-amount { display:flex; align-items:baseline; gap:8px; } .tier-amount b { font-size:36px; letter-spacing:-.03em; line-height:1; }
+  .tier-amount span { color:var(--muted); } .tier.featured .tier-amount span { color:#AEB8E0; }
+  .tier p { margin:0; font-size:15px; line-height:1.5; color:var(--text); } .tier.featured p { color:#C9D1EC; }
   .quizbox { margin-top:36px; padding:22px; border-radius:18px; background:#fff; border:1px dashed var(--line); display:flex; flex-wrap:wrap; gap:14px; align-items:center; justify-content:space-between; }
   .quizbox p { margin:0; font-weight:600; }`;
 
@@ -100,12 +111,12 @@ export function plansPage(): string {
     ${cta('Start on WhatsApp', 'btn-line')}
   </section>
   <section class="plan pro">
-    <span class="badge">FOUNDING PRICE, KEPT FOR 1 YEAR</span>
+    <span class="badge">14 DAYS FREE</span>
     <h2 class="display">Pro</h2>
     ${
       price !== null
-        ? `<div class="amount"><b class="display">GH₵ ${price}</b><span>a month</span></div>
-    <p class="alt">or GH₵ ${periodPrice(price, 'week')} a week · GH₵ ${periodPrice(price, 'quarter')} for 3 months</p>`
+        ? `<div class="amount"><span>from</span><b class="display">GH₵ ${periodPrice(price, 'week')}</b><span>a week</span></div>
+    <p class="alt">Weekly, monthly or 3 months: see the prices below.</p>`
         : '<div class="amount"><b class="display">Free</b><span>while we launch</span></div>'
     }
     <p class="alt">Everything in Free, plus:</p>
@@ -113,6 +124,7 @@ export function plansPage(): string {
     ${cta('Start 14 days of Pro free', 'btn-green')}
   </section>
 </div>
+${price !== null ? `<h2 class="display tiers-head">Pick how you pay for Pro</h2>${tiers(price)}` : ''}
 <div class="notes fine">
   <div>Pay by MoMo or card, from the chat. Nothing renews unless you switch it on, and you can switch it off any time.</div>
   <div>Stop paying and you move to Free: you keep recording, and you never lose your records.</div>
