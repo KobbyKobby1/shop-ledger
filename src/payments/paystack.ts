@@ -102,6 +102,16 @@ export async function saveSubaccount(
  * the vendor's price. PLATFORM_FEE_PERCENT (default 3, which covers Paystack's
  * charge with a margin) with a floor of PLATFORM_FEE_MIN (default GHS 0.50).
  */
+/**
+ * The most one online payment may be for (MAX_ONLINE_ORDER_GHS, default
+ * GHS 20,000). Bigger orders are better paid directly: MoMo wallets have daily
+ * limits, and a mistyped quantity shouldn't reach a checkout.
+ */
+export const maxOnlineOrder = () => {
+  const n = parseFloat(process.env.MAX_ONLINE_ORDER_GHS ?? '');
+  return Number.isFinite(n) && n > 0 ? n : 20_000;
+};
+
 export function serviceFee(amountGhs: number): number {
   const pct = parseFloat(process.env.PLATFORM_FEE_PERCENT ?? '3');
   const min = parseFloat(process.env.PLATFORM_FEE_MIN ?? '0.5');

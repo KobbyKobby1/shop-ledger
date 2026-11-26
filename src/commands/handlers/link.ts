@@ -2,7 +2,7 @@ import { getPrices, sizedProducts, ProductPrice } from '../../db/products';
 import { formatGHS, formatPrices, matchPrice, parseSaleLead, splitPipeArgs, splitSalePhrase, splitSizeLabel } from '../parser';
 import { knownSaleWords, resolveProduct } from '../names';
 import { createSaleLink, linkUrl } from '../../payments/links';
-import { paystackConfigured } from '../../payments/paystack';
+import { maxOnlineOrder, paystackConfigured } from '../../payments/paystack';
 import { CommandHandler, Reply, ReplyOption } from '../types';
 import { db } from '../../db/pool';
 
@@ -78,6 +78,9 @@ PAYOUT MTN 0551234567
   }
 
   const label = used?.label ?? sized.label ?? null;
+  if (amount > maxOnlineOrder()) {
+    return `${formatGHS(amount)} is more than one online payment can be (up to ${formatGHS(maxOnlineOrder())}). For an order that size, take the payment directly, or send a few smaller links.`;
+  }
   const code = await createSaleLink(business.id, { productId: product.id, productName: product.name, quantity, label, amount });
   const what = `${quantity !== 1 ? `${quantity} × ` : ''}${product.name}${label ? ` (${label})` : ''}`;
   return [

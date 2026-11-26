@@ -10,6 +10,7 @@ import { landingPage } from './web/landing';
 import { plansPage, checkPage } from './web/plans';
 import { privacyPage, termsPage } from './web/legal';
 import { devChatRouter } from './web/devchat';
+import { shopFixturesRouter } from './web/shop-fixtures';
 import { securityHeaders } from './web/headers';
 import { isLocalSetup } from './whatsapp/client';
 import { pool } from './db/pool';
@@ -65,6 +66,7 @@ app.get('/check', (_req, res) => res.send(checkPage()));
 if (process.env.DEV_CHAT === 'on') {
   if (isLocalSetup()) {
     app.use(devChatRouter);
+    app.use(shopFixturesRouter); // /dev/shop: the shop page with worst-case test data
     console.warn('⚠️  DEV_CHAT is on: chat simulator at /dev, and NOTHING is sent to WhatsApp. Never use this on a public server.');
   } else {
     console.error('DEV_CHAT=on is ignored: this is not a local setup (NODE_ENV=production or a public PUBLIC_URL). Remove it from the settings.');

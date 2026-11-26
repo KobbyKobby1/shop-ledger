@@ -96,7 +96,7 @@ ${head}
 
   .top { background: var(--paper); border-bottom: 1px solid var(--rule); }
   .top { padding-top: env(safe-area-inset-top); }
-  .top div { max-width: ${wide ? '60rem' : '32rem'}; margin: 0 auto; padding: 0.75rem max(1rem, env(safe-area-inset-right)) 0.75rem max(1rem, env(safe-area-inset-left)); display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  .top div { max-width: ${wide ? '60rem' : '32rem'}; margin: 0 auto; padding: 0.75rem max(1rem, env(safe-area-inset-right)) 0.75rem max(1rem, env(safe-area-inset-left)); display: flex; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: 0.5rem; text-decoration: none; font-weight: 700; font-size: 0.9375rem; letter-spacing: -0.01em; }
   .brand img { width: 1.5rem; height: 1.5rem; display: block; }
   .brand .led { color: var(--accent); }
@@ -108,13 +108,14 @@ ${head}
   .shop h1 { font-size: 1.5rem; line-height: 1.2; margin: 0; letter-spacing: -0.02em; overflow-wrap: anywhere; }
   .shop p { margin: 0.125rem 0 0; color: var(--ink-soft); font-size: 0.9375rem; }
 
-  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 1rem; padding: 1.5rem; }
+  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 1rem; padding: min(1.5rem, 6vw); }
   .card + .card { margin-top: 1rem; }
   .split > .card + .card { margin-top: 0; }
   .card h2 { font-size: 1.0625rem; margin: 0 0 0.25rem; letter-spacing: -0.01em; }
 
   /* Checkout and shop: details or menu on the left, the order on the right. */
   .split { display: grid; gap: 1rem; align-items: start; }
+  .split > * { min-width: 0; } /* a card never grows wider than the screen */
   .split .summary { order: -1; }
   .split.menu-first .summary { order: 0; } /* the shop: pick first, then the order */
   @media (min-width: 48rem) {
@@ -123,15 +124,17 @@ ${head}
   }
 
   /* The order summary. */
-  .line { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+  /* An amount that can't fit beside its item moves under it, right-aligned; amounts are never cut. */
+  .line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; align-items: baseline; }
   .line + .line { margin-top: 0.625rem; }
   .line .what { min-width: 0; overflow-wrap: anywhere; }
-  .line .amt { white-space: nowrap; text-align: right; }
+  .line .amt { white-space: nowrap; text-align: right; margin-left: auto; }
   .each { display: block; color: var(--ink-soft); font-size: 0.875rem; }
   .rule { border: 0; border-top: 1px solid var(--rule); margin: 1rem 0; }
   .sub { color: var(--ink-soft); font-size: 0.9375rem; }
-  .total { font-weight: 700; }
-  .total .amt { font-size: 1.625rem; line-height: 1.1; letter-spacing: -0.02em; }
+  .total { font-weight: 700; flex-wrap: wrap; row-gap: 0.25rem; }
+  .total .what { flex: none; }
+  .total .amt { margin-left: auto; font-size: min(1.625rem, 8vw); line-height: 1.1; letter-spacing: -0.02em; }
   .ways { margin: 1rem 0 0; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--ink-soft); font-size: 0.8125rem; display: flex; flex-wrap: wrap; gap: 0.375rem; }
   .ways span { padding: 0.1875rem 0.5rem; border: 1px solid var(--rule); border-radius: 0.375rem; font-weight: 600; }
   .deliver { margin-top: 0.75rem; color: var(--ink-soft); font-size: 0.9375rem; overflow-wrap: anywhere; }
@@ -184,21 +187,25 @@ ${head}
 
   /* The shop page: one row per price, a quantity stepper on each. */
   .menu { list-style: none; margin: 0; padding: 0; }
-  .item { display: flex; align-items: center; gap: 0.75rem; padding: 0.875rem 0; }
+  .item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.625rem 0.75rem; padding: 0.875rem 0; }
   .item + .item { border-top: 1px solid var(--rule); }
   .item:first-child { padding-top: 0; } .item:last-child { padding-bottom: 0; }
-  .item .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  /* At least 8rem for the name; when the row can't spare that next to the stepper, the stepper wraps below. */
+  .item .name { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+  .item .step, .item .soldout { margin-left: auto; }
   .item .name b { display: block; font-weight: 600; }
-  .item .name span { color: var(--ink-soft); font-size: 0.9375rem; }
+  .item .name .lbl { display: block; color: var(--ink-soft); font-size: 0.9375rem; }
+  .item .name .price { display: block; font-weight: 600; font-size: 0.9375rem; white-space: nowrap; margin-top: 0.125rem; }
   .item.out { opacity: 0.5; }
   .step { display: flex; align-items: center; border: 1px solid var(--rule); border-radius: 0.75rem; overflow: hidden; flex: none; }
   .step button {
-    width: 2.75rem; height: 2.75rem; margin: 0; padding: 0; border-radius: 0; font-size: 1.25rem; font-weight: 600;
+    /* Grows with the text size, but never wider than the screen allows (very large text on a small phone). */
+    width: min(2.75rem, 13vw); height: min(2.75rem, 13vw); margin: 0; padding: 0; border-radius: 0; font-size: min(1.25rem, 6vw); font-weight: 600;
     background: transparent; color: var(--ink);
   }
   .step button:hover { background: var(--ground); }
   .step input {
-    width: 2.25rem; height: 2.75rem; padding: 0; border: 0; border-radius: 0; text-align: center; font-weight: 700; box-shadow: none;
+    width: min(2.25rem, 11vw); height: min(2.75rem, 13vw); padding: 0; border: 0; border-radius: 0; text-align: center; font-weight: 700; box-shadow: none; font-size: min(1rem, 5vw);
     -moz-appearance: textfield; appearance: textfield;
   }
   .step input::-webkit-inner-spin-button, .step input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
@@ -206,7 +213,7 @@ ${head}
   .picked:empty::before { content: "Nothing picked yet. Tap + on what you'd like."; color: var(--ink-soft); font-size: 0.9375rem; }
   /* Phones: the total and Continue stay in reach at the bottom. */
   .bar { position: sticky; bottom: 0; margin: 1rem -1rem 0; padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px)); background: var(--paper); border-top: 1px solid var(--rule); }
-  .bar button { margin-top: 0; }
+  .bar button { margin-top: 0; font-size: min(1.0625rem, 4.6vw); padding-block: min(0.9375rem, 3.2vw); }
   @media (min-width: 48rem) { .bar { display: none; } }
   @media (max-width: 47.99rem) { .summary .go { display: none; } }
 
@@ -220,7 +227,7 @@ ${head}
   .actions button { margin-top: 0; }
   .actions label { margin-top: 0; }
   .actions input { margin-bottom: 0.75rem; }
-  .by { display: flex; align-items: center; justify-content: center; gap: 0.375rem; margin: 2.5rem 0 0;
+  .by { display: block; text-align: center; margin: 2.5rem 0 0;
     color: var(--ink-soft); font-size: 0.8125rem; text-decoration: none; }
   .by b { font-weight: 700; color: var(--ink); }
 </style></head><body>
@@ -360,7 +367,7 @@ export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; qua
       const q = p.quantities?.[i.key] ?? 0;
       const label = `${i.name}${i.label ? `, ${i.label}` : ''}`;
       return `<li class="item${i.soldOut ? ' out' : ''}">
-      <div class="name"><b>${v(i.name)}</b><span>${i.label ? `${v(i.label)} · ` : ''}${money(i.price)}</span></div>
+      <div class="name"><b>${v(i.name)}</b>${i.label ? `<span class="lbl">${v(i.label)}</span>` : ''}<span class="price">${money(i.price)}</span></div>
       ${
         i.soldOut
           ? '<span class="soldout">Sold out</span>'

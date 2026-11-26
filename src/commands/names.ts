@@ -30,6 +30,10 @@ export async function knownSaleWords(
   };
 }
 
+/** Longest name for a new product, and for a size name on a price (PRICE jollof large 50). */
+export const MAX_PRODUCT_NAME = 80;
+export const MAX_SIZE_LABEL = 40;
+
 /**
  * Finds the product the owner meant, creating it if it's genuinely new. If the
  * name looks like a typo of an existing product ("fried rce"), returns a
@@ -47,6 +51,10 @@ export async function resolveProduct(
   if (!exact) {
     const match = await similarProductName(businessId, name);
     if (match) return { reply: didYouMean(rawMessage, typed, match, 'product', true) };
+  }
+  // A new product's name shows on receipts and the shop page: keep it to a line or two.
+  if (name.length > MAX_PRODUCT_NAME) {
+    return { reply: { text: `That product name is ${name.length} characters long. Please keep it to ${MAX_PRODUCT_NAME} or fewer, e.g. "Waakye family pack", so it fits on receipts and your shop page.` } };
   }
   return { product: await findOrCreateProduct(businessId, name) };
 }

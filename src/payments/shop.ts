@@ -2,7 +2,7 @@ import express, { Request, Response, Router } from 'express';
 import { db } from '../db/pool';
 import { Business } from '../db/businesses';
 import { hasPro } from '../billing/plan';
-import { paystackConfigured } from './paystack';
+import { maxOnlineOrder, paystackConfigured } from './paystack';
 import { CartItem, cartLinkFor, findLink, publicUrl } from './links';
 import { messagePage, payPage, shopPage, ShopItem } from './pages';
 import { beginCheckout, cartBill, readPayer } from './routes';
@@ -116,6 +116,15 @@ async function readOrder(shop: Business, body: Record<string, unknown>) {
   return { items, picked, note, order, hidden };
 }
 
+/** Why an order is too big to pay online, or null. */
+function overLimit(order: CartItem[]): string | null {
+  const total = order.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+  const max = maxOnlineOrder();
+  return total > max
+    ? `Online orders can be up to GHS ${max.toLocaleString('en-GH')}. This one is GHS ${total.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}: pick fewer, or contact the seller to pay directly.`
+    : null;
+}
+
 /** Continue: show the slip with the items, fee and total. Nothing is saved yet. */
 shopRouter.post('/s/:slug', safe(async (req, res) => {
   const shop = await findShop(req.params.slug);
@@ -129,6 +138,8 @@ shopRouter.post('/s/:slug', safe(async (req, res) => {
       .status(400)
       .send(shopPage({ shop: shop.name, slug: shop.slug!, items, quantities: picked, note: note ?? undefined, error: 'Pick at least one thing to order.' }));
   }
+  const tooBig = overLimit(order);
+  if (tooBig) return res.status(400).send(shopPage({ shop: shop.name, slug: shop.slug!, items, quantities: picked, note: note ?? undefined, error: tooBig }));
   res.send(payPage({ action: `/s/${shop.slug}/pay`, hidden, bill: cartBill(shop.name, order, note) }));
 }));
 
@@ -149,6 +160,8 @@ shopRouter.post('/s/:slug/pay', safe(async (req, res) => {
   if (!order.length) {
     return res.status(400).send(shopPage({ shop: shop.name, slug: shop.slug!, items, quantities: picked, note: note ?? undefined, error: 'Those items are no longer available. Pick again.' }));
   }
+  const tooBig = overLimit(order);
+  if (tooBig) return res.status(400).send(shopPage({ shop: shop.name, slug: shop.slug!, items, quantities: picked, note: note ?? undefined, error: tooBig }));
   const payer = readPayer(req.body);
   const bill = cartBill(shop.name, order, note);
   const again = (error: string) =>

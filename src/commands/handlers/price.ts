@@ -1,7 +1,7 @@
 import { db } from '../../db/pool';
 import { addPrice, changePrice, getPrices, removePrice, setPrices, sizedProducts, PriceMatch } from '../../db/products';
 import { formatGHS, formatPrices, parseAmount, parsePriceList, splitSizeLabel } from '../parser';
-import { resolveProduct } from '../names';
+import { MAX_SIZE_LABEL, resolveProduct } from '../names';
 import { CommandHandler, Reply } from '../types';
 
 const USAGE = `Couldn't read that. Formats:
@@ -86,6 +86,10 @@ export const handlePrice: CommandHandler = async (business, rest, rawMessage) =>
     return prices.length ? `${found.product!.name}: ${formatPrices(prices)}` : `No prices saved for ${found.product!.name}.\n\n${USAGE}`;
   }
 
+  const longLabel = parsed.prices.find((p) => p.label && p.label.length > MAX_SIZE_LABEL);
+  if (longLabel) {
+    return `The size name "${longLabel.label!.slice(0, 30)}…" is too long. Please keep size names to ${MAX_SIZE_LABEL} characters or fewer, e.g. small, large, family pack.`;
+  }
   const found = await find(parsed.product);
   if ('reply' in found) return found.reply!;
   const product = found.product!;
