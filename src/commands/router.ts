@@ -344,8 +344,11 @@ export async function handleIncomingMessage(from: string, text: string): Promise
   }
 
   // On Free: recording and reports carry on; the Pro features ask to upgrade.
-  // Switching a Pro feature off never asks for an upgrade (SUMMARY OFF on Free).
-  if (PRO_COMMANDS.has(command) && !hasPro(business) && !/\boff\b/i.test(rest)) {
+  // Switching automatic reports off never asks for an upgrade: only SUMMARY, and
+  // only when OFF is the last word (SUMMARY OFF, SUMMARY DAILY OFF). Nothing else
+  // gets past the gate, e.g. "LINK 2 jollof off" still needs Pro.
+  const switchingReportsOff = command === 'SUMMARY' && /(^|\s)off$/i.test(rest.trim());
+  if (PRO_COMMANDS.has(command) && !hasPro(business) && !switchingReportsOff) {
     return {
       text: `*${PRO_WHAT[command]}* is part of Shop Ledger Pro.\n\nYou're on the Free plan, so recording sales, expenses and debts, reports, reminders and EXPORT all still work. Pro starts at ${formatGHS(periodPrice(priceFor(business)!, 'week'))} a week.`,
       options: [{ id: 'PLAN', title: 'See Pro plans' }],
