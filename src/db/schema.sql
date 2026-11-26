@@ -395,3 +395,17 @@ DO $$ BEGIN
   ALTER TABLE refund_cases ADD CONSTRAINT refund_cases_status_check
     CHECK (status IN ('awaiting_customer', 'refunding', 'refunded', 'kept', 'escalated', 'resolved', 'awaiting_vendor', 'vendor_sent'));
 END $$;
+
+-- WhatsApp messages that failed for a reason that may pass (Meta down, a
+-- timeout, rate limiting): retried after 1, 5, 15, 60, 180, 360 minutes, then
+-- given up. Messages Meta rejects outright (4xx) are never stored.
+CREATE TABLE IF NOT EXISTS whatsapp_retries (
+  id          BIGSERIAL PRIMARY KEY,
+  to_phone    TEXT NOT NULL,
+  payload     JSONB NOT NULL,
+  attempts    INT NOT NULL DEFAULT 0,
+  next_at     TIMESTAMPTZ NOT NULL DEFAULT now() + interval '1 minute',
+  last_error  TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_whatsapp_retries_next ON whatsapp_retries (next_at);

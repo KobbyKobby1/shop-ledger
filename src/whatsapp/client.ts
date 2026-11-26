@@ -98,7 +98,14 @@ const configured = () => Boolean(WHATSAPP_TOKEN && WHATSAPP_PHONE_NUMBER_ID);
 const TIMEOUT_MS = 15_000;
 
 /** POSTs a message payload to Meta; logs (doesn't throw) on failure or timeout. Returns whether it was accepted. */
-async function post(to: string, payload: object): Promise<boolean> {
+/**
+ * Sends one message. A failure that may pass (no answer, rate limited, Meta's
+ * own 5xx) is saved and retried later (retryWhatsApp), so a payment alert isn't
+ * lost to a blip. A rejection that won't change (4xx, e.g. outside the 24h
+ * window) is only logged. `queue: false` is the retry itself, which mustn't requeue.
+ */
+async function post(to: string, payload: object, queue = true): Promise<boolean> {
+  let error: string;
   try {
     const res = await fetch(`${GRAPH()}/messages`, {
       method: 'POST',
@@ -106,12 +113,56 @@ async function post(to: string, payload: object): Promise<boolean> {
       body: JSON.stringify({ messaging_product: 'whatsapp', to, ...payload }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!res.ok) console.error(`WhatsApp send failed (${res.status}): ${await res.text()}`);
-    return res.ok;
+    if (res.ok) return true;
+    error = `${res.status}: ${await res.text()}`;
+    console.error(`WhatsApp send failed (${error})`);
+    if (res.status !== 429 && res.status < 500) return false; // won't succeed on a retry
   } catch (err) {
+    error = `no answer from Meta: ${String(err)}`;
     console.error('WhatsApp send failed (no answer from Meta):', err);
-    return false;
   }
+  if (queue) {
+    const { db } = await import('../db/pool');
+    await db
+      .query('INSERT INTO whatsapp_retries (to_phone, payload, last_error) VALUES ($1, $2, $3)', [to, JSON.stringify(payload), error.slice(0, 500)])
+      .catch((e) => console.error('Could not save the message for a retry:', e));
+  }
+  return false;
+}
+
+// Minutes to wait before each retry; after the last one the message is given up (and logged).
+const RETRY_AFTER_MINUTES = [1, 5, 15, 60, 180, 360];
+
+/**
+ * Retries messages that failed for a reason that may have passed. Each row is
+ * claimed first (next_at pushed ahead), so two servers never send it twice.
+ */
+export async function retryWhatsApp(): Promise<{ sent: number; gaveUp: number }> {
+  if (!configured() || devMode()) return { sent: 0, gaveUp: 0 };
+  const { db } = await import('../db/pool');
+  const { rows } = await db.query<{ id: string; to_phone: string; payload: object; attempts: number }>(
+    `UPDATE whatsapp_retries SET next_at = now() + interval '10 minutes'
+     WHERE id IN (SELECT id FROM whatsapp_retries WHERE next_at <= now() ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED)
+     RETURNING id, to_phone, payload, attempts`
+  );
+  let sent = 0;
+  let gaveUp = 0;
+  for (const r of rows) {
+    if (await post(r.to_phone, r.payload, false)) {
+      await db.query('DELETE FROM whatsapp_retries WHERE id = $1', [r.id]);
+      sent++;
+    } else if (r.attempts + 1 >= RETRY_AFTER_MINUTES.length) {
+      await db.query('DELETE FROM whatsapp_retries WHERE id = $1', [r.id]);
+      console.error(`Gave up on a WhatsApp message to ${r.to_phone} after ${r.attempts + 1} tries.`);
+      gaveUp++;
+    } else {
+      await db.query(`UPDATE whatsapp_retries SET attempts = attempts + 1, next_at = now() + make_interval(mins => $2) WHERE id = $1`, [
+        r.id,
+        RETRY_AFTER_MINUTES[r.attempts + 1],
+      ]);
+    }
+  }
+  return { sent, gaveUp };
 }
 
 /** Uploads a file to Meta's media store and returns its id, for sending as a document. */

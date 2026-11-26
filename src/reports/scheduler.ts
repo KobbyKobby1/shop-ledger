@@ -3,6 +3,7 @@ import { Period, addDays, dayFromIso, formatShortDay, isPeriodEnd, isoDay, perio
 import { getBalance } from '../db/credit';
 import { clearPromise } from '../db/promises';
 import { notifyOwner } from '../whatsapp/notify';
+import { retryWhatsApp } from '../whatsapp/client';
 import { billingOn, formatDate, hasPro, periodPrice, planState, priceFor, PERIOD_NAME } from '../billing/plan';
 import { Business } from '../db/businesses';
 import { trialEndingMessage } from '../commands/handlers/plan';
@@ -264,6 +265,7 @@ export function startSummaryScheduler(): NodeJS.Timeout[] {
     sendPlanReminders().catch((err) => console.error('Plan reminders failed:', err));
     renewPlans().catch((err) => console.error('Auto-renew failed:', err));
     sendPromiseNudges().catch((err) => console.error('Promise nudges failed:', err));
+    retryWhatsApp().catch((err) => console.error('WhatsApp retries failed:', err));
     reviewCases().catch((err) => console.error('Refund case review failed:', err));
   };
   const prune = () => pruneProcessedMessages().catch((err) => console.error('Pruning processed messages failed:', err));
