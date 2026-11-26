@@ -39,4 +39,12 @@ delete process.env.SUPPORT_WHATSAPP;
 assert.equal(contactNumber('SUPPORT_WHATSAPP'), null);
 assert.equal(displayPhone('233241234567'), '+233 24 123 4567');
 
-console.log('ok - simulator guard, security headers, contact numbers');
+// Per-phone brake on the bot: 30 a minute is fine, the 31st gets one notice, the rest are skipped.
+const { phoneLimit } = require('../src/whatsapp/webhook');
+const outcomes = Array.from({ length: 33 }, () => phoneLimit('233550000777'));
+assert.ok(outcomes.slice(0, 30).every((o: string) => o === 'ok'), '30 messages a minute are fine');
+assert.equal(outcomes[30], 'warn', 'the first one over is told why');
+assert.deepEqual(outcomes.slice(31), ['drop', 'drop'], 'then skipped without replies');
+assert.equal(phoneLimit('233550000776'), 'ok', 'another phone is counted separately');
+
+console.log('ok - simulator guard, security headers, contact numbers, per-phone limit');

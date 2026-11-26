@@ -82,6 +82,28 @@ interface IncomingMessage {
   button?: { payload?: string };
 }
 
+// A brake per phone number: a busy seller sends a few messages a minute; a
+// flood (a script, a stuck phone) would otherwise make us reply, and pay Meta,
+// for every one. Over the limit, the sender is told once per window and the
+// rest are skipped without a reply.
+// ponytail: counts in memory, per server; move to Postgres if several servers run.
+const PER_MINUTE = 30;
+const PER_HOUR = 300;
+let minuteHits = new Map<string, number>();
+let hourHits = new Map<string, number>();
+setInterval(() => (minuteHits = new Map()), 60_000).unref();
+setInterval(() => (hourHits = new Map()), 3_600_000).unref();
+
+/** 'ok', 'warn' (first message over the limit: tell them) or 'drop'. */
+export function phoneLimit(phone: string): 'ok' | 'warn' | 'drop' {
+  const m = (minuteHits.get(phone) ?? 0) + 1;
+  const h = (hourHits.get(phone) ?? 0) + 1;
+  minuteHits.set(phone, m);
+  hourHits.set(phone, h);
+  if (m <= PER_MINUTE && h <= PER_HOUR) return 'ok';
+  return m === PER_MINUTE + 1 || h === PER_HOUR + 1 ? 'warn' : 'drop';
+}
+
 async function processMessage(message: IncomingMessage) {
   // Meta can deliver the same message more than once; only the first claim wins.
   const { rowCount } = await pool.query(
@@ -91,6 +113,15 @@ async function processMessage(message: IncomingMessage) {
   if (rowCount === 0) return;
 
   const from = message.from; // e.g. "233551234567"
+  const limit = phoneLimit(from);
+  if (limit === 'drop') return;
+  if (limit === 'warn') {
+    await sendWhatsAppMessage(
+      from,
+      "You're sending messages faster than I can keep up with, so I've paused for a moment. That last message wasn't recorded: please wait a minute, then send it again."
+    );
+    return;
+  }
   // Opens WhatsApp's 24h window: alerts can go as normal messages until it closes.
   await touchOwner(from);
   const text =
