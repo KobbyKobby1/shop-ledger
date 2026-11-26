@@ -87,11 +87,14 @@ const REUSE_MINUTES = 10;
  */
 export async function beginCheckout(
   link: Link,
-  payer: { name: string; phone: string; email: string | null }
+  payer: { name: string; phone: string; email: string | null },
+  /** Paying for Pro: did this payer tick "save my card for auto-renew"? */
+  saveCard = false
 ): Promise<string> {
   const recent = link.checkout_url && link.checkout_at && Date.now() - new Date(link.checkout_at).getTime() < REUSE_MINUTES * 60_000;
   const samePayer = link.payer_name === payer.name && link.payer_phone === payer.phone && (link.payer_email ?? null) === payer.email;
-  if (recent && samePayer) return link.checkout_url!;
+  // A checkout carries its payer's card choice, so a different choice needs a new one.
+  if (recent && samePayer && link.save_card === saveCard) return link.checkout_url!;
 
   // Each new attempt gets its own reference; only a confirmed one gets recorded.
   // 128 random bits: a reference can prove who paid (refund cases), so it must not be guessable.
@@ -109,9 +112,15 @@ export async function beginCheckout(
     subaccount: link.kind === 'subscription' ? null : link.subaccount,
     reference,
     callbackUrl: `${linkUrl(link.code)}/done`,
-    metadata: { link: link.code, shop: link.business_name },
+    // The card choice travels with this payment, so it's this payer's consent
+    // that decides (completePayment reads it back from Paystack).
+    metadata: { link: link.code, shop: link.business_name, ...(link.kind === 'subscription' ? { save_card: saveCard } : {}) },
   });
-  await db.query('UPDATE payment_links SET checkout_url = $2, checkout_at = now() WHERE code = $1', [link.code, checkout.authorization_url]);
+  await db.query('UPDATE payment_links SET checkout_url = $2, checkout_at = now(), save_card = $3 WHERE code = $1', [
+    link.code,
+    checkout.authorization_url,
+    link.kind === 'subscription' && saveCard,
+  ]);
   return checkout.authorization_url;
 }
 
@@ -174,11 +183,8 @@ paymentsRouter.post('/p/:code', safe(async (req, res) => {
     return again(`${link.business_name} isn’t taking online payments right now. Please pay them directly.`);
   }
 
-  // The payer's own choice, from this checkout; unticking on a later checkout clears it.
-  if (link.kind === 'subscription') await db.query('UPDATE payment_links SET save_card = $2 WHERE id = $1', [link.id, saveCard]);
-
   try {
-    res.redirect(303, await beginCheckout(link, { name: payer.name, phone: payer.phone!, email: payer.email }));
+    res.redirect(303, await beginCheckout(link, { name: payer.name, phone: payer.phone!, email: payer.email }, saveCard));
   } catch (err) {
     console.error('Starting payment failed:', err);
     again('Paystack didn’t respond. Try again in a minute.');

@@ -35,7 +35,7 @@ export interface PaymentLink {
   checkout_url: string | null; // the Paystack checkout last opened, reused for a few minutes
   checkout_at: Date | null;
   plan_period: Period | null; // subscription links: how much Pro it buys (null = a month)
-  save_card: boolean; // subscription links: the payer agreed to save their card for auto-renew
+  save_card: boolean; // subscription links: the card choice of the last checkout (decides reuse; consent itself rides on each payment)
 }
 
 /** One line of a storefront order. */
@@ -329,7 +329,17 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
       // checkout (they may not be the seller), and it's never charged unless the
       // seller also switches auto-renew on.
       const auth = tx.authorization as { reusable?: boolean; authorization_code?: string; brand?: string; last4?: string } | undefined;
-      const card = link.save_card && tx.channel === 'card' && auth?.reusable && auth.authorization_code ? auth : null;
+      // Consent is read from this very payment (set at its checkout), not from the link.
+      let meta: unknown = tx.metadata;
+      if (typeof meta === 'string') {
+        try {
+          meta = JSON.parse(meta);
+        } catch {
+          meta = null;
+        }
+      }
+      const consented = (meta as { save_card?: unknown } | null)?.save_card === true;
+      const card = consented && tx.channel === 'card' && auth?.reusable && auth.authorization_code ? auth : null;
       const email = (tx.customer as { email?: string } | undefined)?.email ?? null;
       // PERIOD_INTERVAL is a fixed map, so no user input reaches the SQL text.
       const { rows: plan } = await db.query<{ paid_until: Date; autorenew: boolean }>(
