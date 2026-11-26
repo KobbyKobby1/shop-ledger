@@ -58,7 +58,7 @@ Bot replies:  Sale #231 recorded
 | Add customer | `CUSTOMER ADD \| <name> \| <phone>` | `CUSTOMER ADD Ama 055XXXXXXX` |
 | Report | `REPORT [period or dates]` | `REPORT`, `REPORT LAST MONTH`, `REPORT 1/9 - 30/9` |
 | Statement (totals + PDF) | `STATEMENT [period or dates]` | `STATEMENT 1/9/2026 - 30/9/2026` |
-| Spreadsheet (CSV) | `EXPORT [period or dates]`, `EXPORT ALL` | `EXPORT LAST MONTH` |
+| Excel workbook | `EXPORT [period or dates]`, `EXPORT ALL` | `EXPORT LAST MONTH` |
 | Receipt for a customer (PDF) | `RECEIPT [sale id]` | `RECEIPT 231` |
 | Automatic summaries | `SUMMARY <period> ON [time]` | `SUMMARY DAILY ON 21:30`, `SUMMARY OFF` |
 | Fix a mistake | `UNDO` (pick from a list), `UNDO SALES`, `EDIT SALE #12 …` | `UNDO` |
@@ -425,10 +425,15 @@ you count. Sending it again the same day replaces the earlier count.
 - `STATEMENT` sends the same totals plus a **PDF listing every sale, expense
   and credit repayment** in the range — printable, for loans, tax or a
   bookkeeper. Every report has a **[Get PDF statement]** button.
-- `EXPORT` sends the same transactions as a **CSV file** for Excel, Google
-  Sheets or a bookkeeper (date, time, type, ref, details, customer/supplier,
-  payment, amount; UTF-8 so names with accents read right). Defaults to this
-  month; `EXPORT ALL` is everything ever recorded, undone records included.
+- `EXPORT` sends an **Excel workbook** (.xlsx; opens in Excel, Google Sheets
+  and WPS) with three sheets: **Summary** (the period's figures), **Transactions**
+  (date, time, type, ref, details, customer/supplier, payment, amount; frozen
+  header, filters, a live SUM total) and **Who owes you** (name, phone, amount,
+  days waiting). Amounts are real numbers formatted as money. Text is never
+  stored as a formula, so customer-typed names can't run as one. Defaults to
+  this month; `EXPORT ALL` is everything ever recorded, undone records included
+  with an "Undone on" column. Free on every plan: a seller can always take
+  their records with them. Built without a spreadsheet library (`xlsx.ts`).
 - `RECEIPT 231` sends a **one-page PDF receipt** to forward to the customer:
   shop name, items, total, how it was paid. Items paid together through a link
   or the shop page come out as one receipt with the payment reference.
@@ -585,7 +590,7 @@ Work down it once per release; each line is what to send and what should happen.
 | Deliveries | `DELIVERY \| Esi \| Osu \| 0241234567 \| 40`, tap **Mark delivered** | pending count changes |
 | Cash check | `CLOSE`, then `CLOSE 500` | should-have vs counted, short/over |
 | Exceptions | **Age records 15 days**, then `X` and `REPORT` | NEEDS ATTENTION at the top |
-| Reports | `REPORT MENU`, `REPORT LAST MONTH`, `STATEMENT`, `EXPORT`, `EXPORT ALL` | text report, PDF statement, CSV files |
+| Reports | `REPORT MENU`, `REPORT LAST MONTH`, `STATEMENT`, `EXPORT`, `EXPORT ALL` | text report, PDF statement, Excel workbook |
 | Auto summaries | `SUMMARY DAILY ON 9pm`, `SUMMARY` | listed as on |
 | Payout | `PAYOUT MTN 0551234567` (Paystack test mode accepts test numbers) | name check, [Yes, pay me here] |
 | Payment link | `LINK 2 large jollof`, open the link, pay with Paystack's test MoMo or card (4084 0840 8408 4081, CVV 408, any future date, PIN 0000, OTP 123456) | slip with fee; after paying: PAID receipt page, "✅ … paid" in the simulator with [Send receipt], sale + stock recorded |
@@ -613,7 +618,7 @@ npm test
 ```
 
 Runs the parsing, date/period, webhook signature, WhatsApp payload, PDF,
-payment page, debt aging and exceptions, billing, shop page, CSV export and
+payment page, debt aging and exceptions, billing, shop page, Excel export and
 receipt checks, plus a scan that every query skips undone records. None of
 them need a database.
 
@@ -668,7 +673,8 @@ public/                     — files served as-is: og.png (link preview), favic
     summary.ts              — report totals and transaction lists for any date range
     exceptions.ts           — the NEEDS ATTENTION rules
     statement-pdf.ts        — the PDF statement
-    export.ts               — CSV export
+    export.ts               — EXPORT as an Excel workbook
+    xlsx.ts                 — a small .xlsx writer (zip of XML parts, no library)
     receipt-pdf.ts          — the customer receipt PDF
     scheduler.ts            — automatic summaries, plan reminders, pruning old message ids
 test/                       — npm test
