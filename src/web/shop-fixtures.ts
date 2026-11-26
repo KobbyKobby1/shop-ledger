@@ -47,7 +47,7 @@ const FORTY: ShopItem[] = Array.from({ length: 40 }, (_, i) => {
   const names = ['Jollof', 'Waakye', 'Banku & tilapia', 'Kenkey & fish', 'Red red', 'Fried rice', 'Kelewele', 'Kontomire stew', 'Light soup & fufu', 'Groundnut soup'];
   const sizes = ['small', 'medium', 'large', 'family'];
   return item(100 + i, names[i % names.length], 20 + (i % 4) * 15, sizes[Math.floor(i / names.length) % sizes.length], i % 9 === 4);
-});
+}).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.price - b.price); // as the database sorts a real menu
 
 const SETS: Record<string, { shop: string; items: ShopItem[] }> = {
   demo: { shop: 'Hells Kitchen', items: DEMO },

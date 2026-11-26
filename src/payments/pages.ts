@@ -188,7 +188,12 @@ ${head}
   /* The shop page: one row per price, a quantity stepper on each. */
   .menu { list-style: none; margin: 0; padding: 0; }
   .item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.625rem 0.75rem; padding: 0.875rem 0; }
-  .item + .item { border-top: 1px solid var(--rule); }
+  .item + .item, .item + .ghead { border-top: 1px solid var(--rule); }
+  /* A product with several sizes: its name once, then a row per size. */
+  .ghead { padding: 0.875rem 0 0; font-weight: 700; font-size: 1.0625rem; overflow-wrap: anywhere; }
+  .ghead:first-child { padding-top: 0; }
+  .item.sub { padding-left: 0.75rem; }
+  .item.sub + .item.sub { border-top-style: dashed; }
   .item:first-child { padding-top: 0; } .item:last-child { padding-bottom: 0; }
   /* At least 8rem for the name; when the row can't spare that next to the stepper, the stepper wraps below. */
   .item .name { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
@@ -362,12 +367,21 @@ export interface ShopItem {
  */
 export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; quantities?: Record<string, number>; note?: string; error?: string }): string {
   const v = escapeHtml;
+  // A product with several prices gets one heading and a row per size
+  // ("Jollof" then small / medium / large); items arrive sorted by product.
+  const perProduct = new Map<string, number>();
+  for (const i of p.items) perProduct.set(i.name, (perProduct.get(i.name) ?? 0) + 1);
   const rows = p.items
-    .map((i) => {
+    .map((i, n) => {
       const q = p.quantities?.[i.key] ?? 0;
       const label = `${i.name}${i.label ? `, ${i.label}` : ''}`;
-      return `<li class="item${i.soldOut ? ' out' : ''}">
-      <div class="name"><b>${v(i.name)}</b>${i.label ? `<span class="lbl">${v(i.label)}</span>` : ''}<span class="price">${money(i.price)}</span></div>
+      const grouped = (perProduct.get(i.name) ?? 1) > 1;
+      const head = grouped && p.items[n - 1]?.name !== i.name ? `<li class="ghead">${v(i.name)}</li>` : '';
+      const name = grouped
+        ? `<b>${i.label ? v(i.label) : money(i.price)}</b>${i.label ? `<span class="price">${money(i.price)}</span>` : ''}`
+        : `<b>${v(i.name)}</b>${i.label ? `<span class="lbl">${v(i.label)}</span>` : ''}<span class="price">${money(i.price)}</span>`;
+      return `${head}<li class="item${grouped ? ' sub' : ''}${i.soldOut ? ' out' : ''}">
+      <div class="name">${name}</div>
       ${
         i.soldOut
           ? '<span class="soldout">Sold out</span>'

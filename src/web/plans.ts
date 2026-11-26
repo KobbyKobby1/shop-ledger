@@ -151,6 +151,14 @@ const QUESTIONS = [
 ] as const;
 
 /** The fixes, each tied to an answer. Pro ones say so. */
+/** What the first answer changes: how the result names the business, and the examples it shows. */
+const TRADES = {
+  food: { biz: 'food business', example: 'sold 3 jollof to Kwame credit', shop: 'Customers pick their meal and pay; you get the order with their number and delivery address.' },
+  provisions: { biz: 'shop', example: 'sold 2 bags of rice to Ama credit', shop: 'Regulars order their usual and pay ahead; you get the list ready to pack.' },
+  fashion: { biz: 'fashion or beauty business', example: 'sold 1 dress to Akos credit', shop: 'Share it on your status and Instagram: customers pick a style and size and pay before you deliver.' },
+  other: { biz: 'business', example: 'sold 2 items to Kwame credit', shop: 'Customers pick what they want and pay; you get the order with their number and address.' },
+};
+
 const FIXES = {
   owed: { title: 'Know exactly who owes you', text: 'Every credit sale goes on a list with the amount and how long it has waited. Send OWED and the longest-waiting are on top.', plan: 'Free' },
   remind: { title: 'Get paid without chasing', text: 'One tap sends a polite reminder with a pay link. When they pay by MoMo or card, it records itself.', plan: 'Pro' },
@@ -182,7 +190,7 @@ const CHECK_CSS = `
 export function checkPage(): string {
   const start = startLink();
   PAGE_CSS = CHECK_CSS;
-  const data = JSON.stringify({ questions: QUESTIONS, fixes: FIXES, start }).replace(/</g, '\\u003c');
+  const data = JSON.stringify({ questions: QUESTIONS, fixes: FIXES, trades: TRADES, start }).replace(/</g, '\\u003c');
   return shell(
     'Shop Ledger 1-minute check',
     'Seven quick taps: see how much money is owed to your shop, how much may never come back, and what would fix it.',
@@ -208,6 +216,7 @@ export function checkPage(): string {
   }
   function result() {
     var a = Object.assign.apply(null, [{}].concat(answers));
+    var trade = D.trades[a.sells] || D.trades.other;
     var owed = a.owed || 0, fixes = [];
     if (owed > 0 || a.debtors) fixes.push(a.untracked || a.book ? 'owed' : 'remind');
     if (owed > 0) fixes.push('remind');
@@ -217,12 +226,17 @@ export function checkPage(): string {
     fixes.push('loan');
     fixes = fixes.filter(function (f, n) { return fixes.indexOf(f) === n; }).slice(0, 3);
     var head = owed > 0
-      ? '<p class="step">Customers owe you about</p><p class="big display">' + ghs(owed) + '</p>'
+      ? '<p class="step">Customers owe your ' + esc(trade.biz) + ' about</p><p class="big display">' + ghs(owed) + '</p>'
         + '<div class="risk">Ghanaian shopkeepers estimate that <b>5 to 15%</b> of credit sales are never paid back. For you, that could be <b>' + ghs(owed * 0.05) + ' to ' + ghs(owed * 0.15) + '</b>'
         + (a.untracked ? ', and it is easy to lose more when the list lives in your head.' : '.') + '</div>'
-      : '<p class="step">Good news</p><p class="big display">Nobody owes you</p><p>Here is where Shop Ledger helps a shop like yours most:</p>';
+      : '<p class="step">Good news</p><p class="big display">Nobody owes you</p><p>Here is where Shop Ledger helps a ' + esc(trade.biz) + ' like yours most:</p>';
     app.innerHTML = '<div class="bar"><i style="width:100%"></i></div>' + head
-      + '<div class="fixes">' + fixes.map(function (k) { var f = D.fixes[k]; return '<div class="fix"><h3 class="display">' + esc(f.title) + '<span class="tag' + (f.plan === 'Pro' ? ' pro' : '') + '">' + f.plan.toUpperCase() + '</span></h3><p>' + esc(f.text) + '</p></div>'; }).join('') + '</div>'
+      + '<div class="fixes">' + fixes.map(function (k) {
+        var f = D.fixes[k];
+        // The seller's own trade in the examples: what they'd type, how their orders arrive.
+        var text = k === 'shop' ? trade.shop : k === 'owed' ? f.text + ' Just type: ' + trade.example : f.text;
+        return '<div class="fix"><h3 class="display">' + esc(f.title) + '<span class="tag' + (f.plan === 'Pro' ? ' pro' : '') + '">' + f.plan.toUpperCase() + '</span></h3><p>' + esc(text) + '</p></div>';
+      }).join('') + '</div>'
       + '<div class="ctas">' + (D.start ? '<a class="btn btn-green" href="' + esc(D.start) + '" rel="noopener">Start free on WhatsApp</a>' : '<span class="btn off">Opening soon</span>')
       + '<a class="btn btn-line" href="/plans">See plans</a></div>'
       + '<p class="fine" style="margin-top:18px">Estimates, not a promise. The 5 to 15% figure is what Ghanaian shopkeepers report (The High Street Business, 2026). Every seller starts with 14 days of Pro free; recording and reports stay free after that.</p>'
