@@ -29,12 +29,21 @@ export function previewTags(p: { title: string; description: string; path: strin
 <meta name="description" content="${v(p.description)}">`;
 }
 
-/** Browser-tab, home-screen and manifest tags, the same on every page. */
-export const iconTags = () => `<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+/**
+ * Browser-tab, home-screen and manifest tags, the same on every page. The
+ * theme colour tints the phone's status bar: match it to the top of the page,
+ * one per colour scheme (default: the indigo of the marketing pages).
+ */
+export const iconTags = (theme: { light: string; dark?: string } = { light: '#121E42' }) => `<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
-<meta name="theme-color" content="#121E42">`;
+${
+  theme.dark
+    ? `<meta name="theme-color" media="(prefers-color-scheme: light)" content="${theme.light}">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${theme.dark}">`
+    : `<meta name="theme-color" content="${theme.light}">`
+}`;
 
 export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -50,9 +59,10 @@ const TICK = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke
  * a computer and one on a phone.
  */
 const layout = (title: string, body: string, head = '', wide = false) => `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
-${iconTags()}
+<meta name="color-scheme" content="light dark">
+${iconTags({ light: '#ffffff', dark: '#1b2140' })}
 <title>${escapeHtml(title)}</title>
 ${head}
 <style>
@@ -75,22 +85,24 @@ ${head}
     }
   }
   * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
+  /* Phones: no grey flash on tap (each control has its own :active instead). */
+  html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
   body {
-    margin: 0; min-height: 100vh; background: var(--ground); color: var(--ink);
+    margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--ground); color: var(--ink);
     font: 16px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
   }
   a { color: inherit; }
 
   .top { background: var(--paper); border-bottom: 1px solid var(--rule); }
-  .top div { max-width: ${wide ? '60rem' : '32rem'}; margin: 0 auto; padding: 0.75rem 1rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  .top { padding-top: env(safe-area-inset-top); }
+  .top div { max-width: ${wide ? '60rem' : '32rem'}; margin: 0 auto; padding: 0.75rem max(1rem, env(safe-area-inset-right)) 0.75rem max(1rem, env(safe-area-inset-left)); display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
   .brand { display: flex; align-items: center; gap: 0.5rem; text-decoration: none; font-weight: 700; font-size: 0.9375rem; letter-spacing: -0.01em; }
   .brand img { width: 1.5rem; height: 1.5rem; display: block; }
   .brand .led { color: var(--accent); }
   .secure { display: flex; align-items: center; gap: 0.375rem; color: var(--ink-soft); font-size: 0.8125rem; font-weight: 600; }
 
-  main { max-width: ${wide ? '60rem' : '32rem'}; margin: 0 auto; padding: 1.75rem 1rem 3rem; }
+  main { max-width: ${wide ? '60rem' : '32rem'}; margin: 0 auto; padding: 1.75rem max(1rem, env(safe-area-inset-right)) calc(3rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
   .shop { margin: 0 0 1.5rem; display: flex; align-items: center; gap: 0.875rem; }
   .avatar { width: 3rem; height: 3rem; flex: none; border-radius: 0.875rem; background: var(--ink); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 1.25rem; }
   .shop h1 { font-size: 1.5rem; line-height: 1.2; margin: 0; letter-spacing: -0.02em; overflow-wrap: anywhere; }
@@ -143,11 +155,19 @@ ${head}
     width: 100%; margin-top: 1.5rem; padding: 0.9375rem 1rem; font: inherit; font-size: 1.0625rem; font-weight: 700;
     color: #fff; background: var(--accent); border: 0; border-radius: 0.75rem; cursor: pointer; text-decoration: none;
   }
-  button:hover, .button:hover { background: var(--accent-d); }
-  button:active { transform: translateY(1px); }
+  /* Controls: fire on tap without the double-tap-zoom wait; a long press doesn't select their label. */
+  button, .button, a { touch-action: manipulation; }
+  button, .button { -webkit-user-select: none; user-select: none; transition: transform 100ms ease-out, background-color 100ms ease-out; }
+  button:active, .button:active { transform: scale(0.98); background: var(--accent-d); }
   button[disabled] { opacity: 0.45; cursor: not-allowed; }
   button.quiet, .button.quiet { background: transparent; color: var(--ink); border: 1px solid var(--rule); }
-  button.quiet:hover, .button.quiet:hover { border-color: var(--ink-soft); }
+  button.quiet:active, .button.quiet:active { background: var(--ground); }
+  /* Hover only where there is a mouse: on a phone a tapped button would stay "hovered". */
+  @media (hover: hover) and (pointer: fine) {
+    button:hover, .button:hover { background: var(--accent-d); }
+    button.quiet:hover, .button.quiet:hover { background: transparent; border-color: var(--ink-soft); }
+    .step button:active { background: var(--ground); transform: none; }
+  }
   .fine { margin: 1rem 0 0; color: var(--ink-soft); font-size: 0.8125rem; line-height: 1.5; }
 
   /* Receipt. */
@@ -185,7 +205,7 @@ ${head}
   .soldout { flex: none; font-size: 0.8125rem; font-weight: 600; color: var(--ink-soft); padding: 0.25rem 0.625rem; border-radius: 99px; background: var(--ground); }
   .picked:empty::before { content: "Nothing picked yet. Tap + on what you'd like."; color: var(--ink-soft); font-size: 0.9375rem; }
   /* Phones: the total and Continue stay in reach at the bottom. */
-  .bar { position: sticky; bottom: 0; margin: 1rem -1rem 0; padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--rule); }
+  .bar { position: sticky; bottom: 0; margin: 1rem -1rem 0; padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px)); background: var(--paper); border-top: 1px solid var(--rule); }
   .bar button { margin-top: 0; }
   @media (min-width: 48rem) { .bar { display: none; } }
   @media (max-width: 47.99rem) { .summary .go { display: none; } }
@@ -271,11 +291,11 @@ export function payPage(p: {
       <h2>Your details</h2>
       <p class="why">So ${v(p.bill.shop)} knows who paid and can send your receipt.</p>
       <label for="name">Name</label>
-      <input id="name" name="name" autocomplete="name" required maxlength="80" value="${v(p.name)}">
+      <input id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="80" value="${v(p.name)}">
       <label for="phone">Phone number</label>
-      <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="055 123 4567" value="${v(p.phone)}">
+      <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" enterkeyhint="next" required maxlength="20" placeholder="055 123 4567" value="${v(p.phone)}">
       <label for="email">Email <span class="opt">(optional, for a receipt by email)</span></label>
-      <input id="email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="120" value="${v(p.email)}">
+      <input id="email" name="email" type="email" autocomplete="email" inputmode="email" enterkeyhint="go" maxlength="120" value="${v(p.email)}">
       ${p.saveCard ? `<label class="check"><input type="checkbox" name="save_card"${p.saveCard.checked ? ' checked' : ''}> If I pay by card, save it so Pro can renew automatically. It's only charged if auto-renew is switched on, and it can be switched off any time.</label>` : ''}
       ${p.error ? `<p class="error" role="alert">${v(p.error)}</p>` : ''}
       <button type="submit">${LOCK}Pay ${money(total)}</button>
