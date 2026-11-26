@@ -24,7 +24,7 @@ export function previewTags(p: { title: string; description: string; path: strin
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Shop Ledger: your shop's books, kept in WhatsApp">
+<meta property="og:image:alt" content="Shop Ledger: your shop's books, right in your chats">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="${v(p.description)}">`;
 }

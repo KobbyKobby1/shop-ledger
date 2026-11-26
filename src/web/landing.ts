@@ -76,7 +76,7 @@ const FEATURES: { title: string; text: string; footL: string; footR: string; tin
 ];
 
 const FAQ: [string, string][] = [
-  ['Do I need to install anything?', "No. Shop Ledger works entirely inside the WhatsApp you already have. If you can send a chat message, you're ready."],
+  ['Do I need to install anything?', "No. Your ledger lives in a WhatsApp chat, which you already have, and your pay links and shop page work wherever you sell: Instagram, TikTok, Facebook or your status. If you can send a chat message, you're ready."],
   ['Who can see my records?', 'Only you, from your own WhatsApp number. Customers only see the payment page for what they are buying. We never sell or share your records.'],
   ['Where does customer money go?', 'Payments go through Paystack straight into your MTN MoMo, Telecel Cash, AT Money or bank account. Shop Ledger never holds your money.'],
   ['What if I stop paying for Pro?', "You move to the Free plan and keep going: recording sales, expenses and debts, reports, reminders and Excel export stay free for good. You're never locked out of your records."],
@@ -139,8 +139,8 @@ export function landingPage(): string {
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shop Ledger — your shop's books, kept in WhatsApp</title>
-${previewTags({ title: "Shop Ledger — your shop's books, kept in WhatsApp", description: `Record sales by chat, track who owes you, and get paid by MoMo with every payment recorded for you.${price !== null ? ' 14 days free.' : ''}`, path: '/' })}
+<title>Shop Ledger — your shop's books, right in your chats</title>
+${previewTags({ title: "Shop Ledger — your shop's books, right in your chats", description: `For vendors who sell on Instagram, TikTok, Facebook and WhatsApp: record sales by chat, track who owes you, and get paid by MoMo with every payment recorded for you.${price !== null ? ' 14 days free.' : ''}`, path: '/' })}
 ${iconTags()}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
@@ -456,9 +456,9 @@ ${iconTags()}
 <main>
 <section id="top" class="hero ledger-bg"><div class="wrap hero-grid">
   <div class="hero-copy">
-    <span class="pill rise d1 display"><span class="live"></span>MADE FOR SHOPS IN GHANA</span>
-    <h1 class="display rise d2 text-balance">Your shop's books, <span class="green">kept in </span><span class="hl">WhatsApp.<svg viewBox="0 0 300 14" preserveAspectRatio="none" aria-hidden="true"><path class="draw" d="M3 9 C 70 2, 180 2, 297 8" fill="none" stroke="#F59E0B" stroke-width="4" stroke-linecap="round"/></svg></span></h1>
-    <p class="lede rise d3 pretty">Type what you sold the way you'd tell a friend. Shop Ledger records it, keeps track of who owes you, and lets customers pay by MoMo — with every payment written down for you.</p>
+    <span class="pill rise d1 display"><span class="live"></span>FOR SOCIAL MEDIA SELLERS IN GHANA</span>
+    <h1 class="display rise d2 text-balance">Your shop's books, <span class="green">right in your </span><span class="hl">chats.<svg viewBox="0 0 300 14" preserveAspectRatio="none" aria-hidden="true"><path class="draw" d="M3 9 C 70 2, 180 2, 297 8" fill="none" stroke="#F59E0B" stroke-width="4" stroke-linecap="round"/></svg></span></h1>
+    <p class="lede rise d3 pretty">For vendors who sell on Instagram, TikTok, Facebook and WhatsApp. Type what you sold the way you'd tell a friend: Shop Ledger records it, keeps track of who owes you, and lets customers pay by MoMo, with every payment written down for you.</p>
     <div class="cta-row rise d4">
       ${cta('Start free on WhatsApp', 'btn-indigo btn-hero', `<span class="wa">${svg(ICON.chat)}</span>`, svg(ICON.arrow, 18))}
       <span class="note">${svg(ICON.check, 18)}<span>Setup: <strong>two messages</strong></span></span>

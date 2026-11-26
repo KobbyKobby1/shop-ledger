@@ -286,7 +286,7 @@ async function onboard(phone: string, text: string): Promise<string | Reply> {
   );
   return [
     'Welcome to Shop Ledger',
-    'I keep your shop\'s records from WhatsApp: sales, debts, stock and MoMo payments, with reports whenever you ask.',
+    'I keep your shop\'s records right here in the chat: sales, debts, stock and MoMo payments, with reports whenever you ask. Your pay links and shop page work wherever you sell, from Instagram to TikTok.',
     '',
     // Links on their own lines: brackets or a full stop right after a link get swallowed into it.
     'By continuing you agree to our terms and privacy policy:',

@@ -1,7 +1,7 @@
 {
   "name": "Shop Ledger",
   "short_name": "Shop Ledger",
-  "description": "Your shop's books, kept in WhatsApp.",
+  "description": "Your shop's books, right in your chats.",
   "start_url": "/",
   "display": "browser",
   "background_color": "#F8F7F2",

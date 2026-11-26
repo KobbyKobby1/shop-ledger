@@ -1,8 +1,10 @@
 # Shop Ledger
 
-WhatsApp-operated business records for small shops — record sales, expenses,
-stock, deliveries, customers and credit by texting a WhatsApp number, and get
-reports and PDF statements back. No website or app required. Built on Meta's
+Your shop's books, right in your chats: a ledger for vendors who sell on
+Instagram, TikTok, Facebook and WhatsApp. Record sales, expenses, stock,
+deliveries, customers and credit by chat, take payments through links and a
+shop page you can post anywhere, and get reports, PDF statements and Excel
+back. The ledger chat runs on WhatsApp today. No website or app required. Built on Meta's
 official WhatsApp Business Cloud API.
 
 ## How it works
