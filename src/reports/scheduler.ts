@@ -1,10 +1,14 @@
 import { db } from '../db/pool';
 import { Period, addDays, isPeriodEnd, isoDay, periodRange, timeNow, today, formatRange } from '../commands/dates';
 import { notifyOwner } from '../whatsapp/notify';
-import { billingOn, formatDate } from '../billing/plan';
+import { billingOn, formatDate, hasPro, periodPrice, planState, priceFor, PERIOD_NAME } from '../billing/plan';
+import { Business } from '../db/businesses';
+import { trialEndingMessage } from '../commands/handlers/plan';
+import { formatGHS } from '../commands/parser';
+import { randomBytes } from 'crypto';
 import { getSummary, summaryText } from './summary';
-import { completePayment } from '../payments/links';
-import { paystackConfigured, verifyTransaction } from '../payments/paystack';
+import { completePayment, linkUrl, subscriptionLink } from '../payments/links';
+import { chargeAuthorization, paystackConfigured, verifyTransaction } from '../payments/paystack';
 import { reviewCases } from '../payments/cases';
 
 export const PERIOD_ORDER: Period[] = ['DAY', 'WEEK', 'MONTH', 'QUARTER', 'HALF', 'YEAR'];
@@ -27,8 +31,8 @@ export const PERIOD_LABELS: Record<Period, { name: string; when: string }> = {
  */
 export async function sendDueSummaries(now = new Date()): Promise<number> {
   const day = today(now);
-  const { rows } = await db.query<{ business_id: number; period: Period; name: string; phone: string }>(
-    `SELECT s.business_id, s.period, b.name, b.owner_whatsapp_number AS phone
+  const { rows } = await db.query<{ business_id: number; period: Period; name: string; phone: string; trial_ends_at: Date; paid_until: Date | null }>(
+    `SELECT s.business_id, s.period, b.name, b.owner_whatsapp_number AS phone, b.trial_ends_at, b.paid_until
      FROM summary_schedules s JOIN businesses b ON b.id = s.business_id
      WHERE s.send_time <= $1::time AND (s.last_sent_for IS NULL OR s.last_sent_for < $2::date)`,
     [timeNow(now), isoDay(day)]
@@ -36,7 +40,8 @@ export async function sendDueSummaries(now = new Date()): Promise<number> {
 
   let sent = 0;
   for (const row of rows) {
-    if (!isPeriodEnd(row.period, day)) continue;
+    // Automatic summaries are a Pro feature; on Free the schedule just waits.
+    if (!isPeriodEnd(row.period, day) || !hasPro(row, now)) continue;
     try {
       const { rowCount } = await db.query(
         `UPDATE summary_schedules SET last_sent_for = $3
@@ -63,47 +68,91 @@ export async function sendDueSummaries(now = new Date()): Promise<number> {
   return sent;
 }
 
-// Plan reminders go out from this time of day (Accra), 3 days before the plan
-// ends and on the day itself.
+// Plan reminders go out from this time of day (Accra): 3 days before the trial
+// or Pro ends (1 day for a weekly plan) and on the day itself. Sellers with
+// auto-renew on aren't reminded; they're told when the card is charged.
 const REMINDER_TIME = '10:00';
-const REMIND_DAYS_BEFORE = [3, 0];
 
-/** Sends "your plan ends on ..." reminders that are due. Each is claimed first so only one server sends it. */
+/** Sends "your trial / Pro ends ..." messages that are due. Each is claimed first so only one server sends it. */
 export async function sendPlanReminders(now = new Date()): Promise<number> {
   if (!billingOn() || timeNow(now) < REMINDER_TIME) return 0;
   const day = today(now);
-  const { rows } = await db.query<{ id: number; phone: string; ends: Date }>(
-    `SELECT id, owner_whatsapp_number AS phone, GREATEST(trial_ends_at, COALESCE(paid_until, trial_ends_at)) AS ends
-     FROM businesses
-     WHERE (plan_reminded_for IS NULL OR plan_reminded_for < $1::date)
+  const { rows } = await db.query<Business>(
+    `SELECT * FROM businesses
+     WHERE (plan_reminded_for IS NULL OR plan_reminded_for < $1::date) AND NOT autorenew
        AND GREATEST(trial_ends_at, COALESCE(paid_until, trial_ends_at)) BETWEEN $2 AND $2::timestamptz + interval '4 days'`,
     [isoDay(day), now]
   );
   let sent = 0;
   for (const b of rows) {
-    const endsOn = isoDay(today(new Date(b.ends)));
-    if (!REMIND_DAYS_BEFORE.some((n) => isoDay(addDays(day, n)) === endsOn)) continue;
+    const plan = planState(b, now);
+    const endsOn = isoDay(today(plan.until));
+    const daysBefore = plan.status === 'pro' && b.renew_period === 'week' ? [1, 0] : [3, 0];
+    if (!daysBefore.some((n) => isoDay(addDays(day, n)) === endsOn)) continue;
     try {
       const { rowCount } = await db.query(
         `UPDATE businesses SET plan_reminded_for = $2 WHERE id = $1 AND (plan_reminded_for IS NULL OR plan_reminded_for < $2)`,
         [b.id, isoDay(day)]
       );
       if (rowCount === 0) continue;
-      const when = endsOn === isoDay(day) ? 'today' : `on ${formatDate(new Date(b.ends))}`;
-      await notifyOwner(
-        b.phone,
-        {
-          text: `Your Shop Ledger plan ends ${when}. Renew now to keep recording sales and taking payments. Your records stay yours either way.`,
-          options: [{ id: 'SUBSCRIBE', title: 'Renew my plan' }],
-        },
-        { kind: 'plan', params: [`ending ${when}`] }
-      );
+      const when = endsOn === isoDay(day) ? 'today' : `on ${formatDate(plan.until)}`;
+      const message =
+        plan.status === 'trial'
+          ? await trialEndingMessage(b, when)
+          : {
+              text: `Your Shop Ledger Pro ends ${when}. Renew to keep pay links, your shop page and automatic reports. If you don't, you move to Free: recording and reports carry on, and your records stay yours.`,
+              options: [{ id: 'PLAN', title: 'Renew Pro' }],
+            };
+      await notifyOwner(b.owner_whatsapp_number, message, { kind: 'plan', params: [`ending ${when}`] });
       sent++;
     } catch (err) {
       console.error(`Plan reminder for business ${b.id} failed:`, err);
     }
   }
   return sent;
+}
+
+/**
+ * Card auto-renew, for sellers who switched it on: when Pro is about to end
+ * (within 12 hours), charge the saved card for the same period. The charge
+ * is recorded like any plan payment (verify, then completePayment), which
+ * also tells the seller. renew_tried_for is claimed first, so each Pro period
+ * is charged at most once; if it fails, the seller gets a pay link instead.
+ */
+export async function renewPlans(now = new Date()): Promise<number> {
+  if (!billingOn() || !paystackConfigured()) return 0;
+  const { rows } = await db.query<Business & { renew_email: string | null }>(
+    `UPDATE businesses SET renew_tried_for = paid_until::date
+     WHERE autorenew AND renew_auth IS NOT NULL AND renew_email IS NOT NULL
+       AND paid_until BETWEEN $1::timestamptz - interval '3 days' AND $1::timestamptz + interval '12 hours'
+       AND (renew_tried_for IS NULL OR renew_tried_for < paid_until::date)
+     RETURNING *`,
+    [now]
+  );
+  let renewed = 0;
+  for (const b of rows) {
+    const period = b.renew_period ?? 'month';
+    const price = periodPrice(priceFor(b)!, period);
+    const code = await subscriptionLink(b.id, price, period);
+    const reference = `SL-${code}-${randomBytes(16).toString('hex')}`;
+    try {
+      await chargeAuthorization({ email: b.renew_email!, amountGhs: price, authorizationCode: b.renew_auth!, reference });
+      if ((await completePayment(await verifyTransaction(reference))) === 'recorded') {
+        renewed++;
+        continue;
+      }
+    } catch (err) {
+      console.error(`Auto-renew for business ${b.id} failed:`, err);
+    }
+    await notifyOwner(
+      b.owner_whatsapp_number,
+      {
+        text: `I couldn't renew Pro on your ${b.renew_card ?? 'card'} (${formatGHS(price)} for ${PERIOD_NAME[period]}). Nothing was charged. You can pay here by MoMo or card:\n${linkUrl(code)}`,
+      },
+      { kind: 'plan', params: ['renewal failed'] }
+    ).catch((err) => console.error(`Auto-renew notice for business ${b.id} failed:`, err));
+  }
+  return renewed;
 }
 
 /**
@@ -157,6 +206,7 @@ export function startSummaryScheduler(): NodeJS.Timeout[] {
   const run = () => {
     sendDueSummaries().catch((err) => console.error('Summary scheduler failed:', err));
     sendPlanReminders().catch((err) => console.error('Plan reminders failed:', err));
+    renewPlans().catch((err) => console.error('Auto-renew failed:', err));
     reviewCases().catch((err) => console.error('Refund case review failed:', err));
   };
   const prune = () => pruneProcessedMessages().catch((err) => console.error('Pruning processed messages failed:', err));

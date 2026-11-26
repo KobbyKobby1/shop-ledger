@@ -245,6 +245,18 @@ ALTER TABLE businesses ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ NOT NU
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS paid_until TIMESTAMPTZ;
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS plan_price NUMERIC(12,2);
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS plan_reminded_for DATE;
+-- Pro is paid by the week, month or 3 months (plan_period on the payment link;
+-- older links are a month). After the trial, unpaid sellers are on Free.
+ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS plan_period TEXT CHECK (plan_period IN ('week', 'month', 'quarter'));
+-- Card auto-renew, only ever switched on by the seller (AUTORENEW ON). The
+-- reusable card authorization comes from their last card payment for Pro;
+-- renew_tried_for stops a period end being charged twice.
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS autorenew BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS renew_auth TEXT;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS renew_email TEXT;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS renew_card TEXT; -- "Visa ending 4081", for messages
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS renew_period TEXT CHECK (renew_period IN ('week', 'month', 'quarter'));
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS renew_tried_for DATE;
 -- When the owner last messaged the bot: within 24h Meta allows free-form
 -- messages; after that, alerts must go as approved templates.
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS last_message_at TIMESTAMPTZ;

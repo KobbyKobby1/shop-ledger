@@ -6,7 +6,7 @@ import { clearPromise } from '../db/promises';
 import { closestMatch, formatGHS, internationalPhone } from '../commands/parser';
 import { notifyOwner } from '../whatsapp/notify';
 import { applyRecovery, openCase } from './cases';
-import { formatDate } from '../billing/plan';
+import { PERIOD_INTERVAL, PERIOD_NAME, Period, formatDate, listPrice } from '../billing/plan';
 import { channelName, serviceFee, VerifiedTransaction } from './paystack';
 
 /** The public address payment pages are served from (an ngrok URL in development). */
@@ -34,6 +34,7 @@ export interface PaymentLink {
   recovery: string; // part of this payment kept by Shop Ledger to recover a refund (see cases.ts)
   checkout_url: string | null; // the Paystack checkout last opened, reused for a few minutes
   checkout_at: Date | null;
+  plan_period: Period | null; // subscription links: how much Pro it buys (null = a month)
 }
 
 /** One line of a storefront order. */
@@ -116,16 +117,21 @@ export async function cartLinkFor(businessId: number, items: CartItem[], note: s
   return code;
 }
 
-/** A month of the seller's own plan. The money is the platform's: no split, no fee. Reuses a recent open one. */
-export async function subscriptionLink(businessId: number, price: number): Promise<string> {
+/** A week, month or 3 months of the seller's own Pro plan. The money is the platform's: no split, no fee. Reuses a recent open one. */
+export async function subscriptionLink(businessId: number, price: number, period: Period = 'month'): Promise<string> {
   const { rows } = await db.query<{ code: string }>(
     `SELECT code FROM payment_links WHERE business_id = $1 AND kind = 'subscription' AND status = 'open' AND amount = $2
-     AND created_at > now() - interval '7 days' ORDER BY id DESC LIMIT 1`,
-    [businessId, price]
+     AND COALESCE(plan_period, 'month') = $3 AND created_at > now() - interval '7 days' ORDER BY id DESC LIMIT 1`,
+    [businessId, price, period]
   );
   if (rows[0]) return rows[0].code;
   const code = newCode();
-  await db.query(`INSERT INTO payment_links (code, business_id, kind, amount, fee) VALUES ($1, $2, 'subscription', $3, 0)`, [code, businessId, price]);
+  await db.query(`INSERT INTO payment_links (code, business_id, kind, amount, fee, plan_period) VALUES ($1, $2, 'subscription', $3, 0, $4)`, [
+    code,
+    businessId,
+    price,
+    period,
+  ]);
   return code;
 }
 
@@ -317,22 +323,39 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
     // Paying a plan link twice just adds a second month: no refund needed.
     if (link.kind === 'subscription') {
       const twice = link.status === 'paid';
-      const { rows: plan } = await db.query<{ paid_until: Date }>(
+      const period: Period = link.plan_period ?? 'month';
+      // A reusable card is kept so the seller can choose auto-renew (AUTORENEW ON); it's never charged unless they do.
+      const auth = tx.authorization as { reusable?: boolean; authorization_code?: string; brand?: string; last4?: string } | undefined;
+      const card = tx.channel === 'card' && auth?.reusable && auth.authorization_code ? auth : null;
+      const email = (tx.customer as { email?: string } | undefined)?.email ?? null;
+      // PERIOD_INTERVAL is a fixed map, so no user input reaches the SQL text.
+      const { rows: plan } = await db.query<{ paid_until: Date; autorenew: boolean }>(
         `UPDATE businesses
-         SET paid_until = GREATEST(now(), trial_ends_at, COALESCE(paid_until, now())) + interval '1 month',
-             plan_price = COALESCE(plan_price, $2)
-         WHERE id = $1 RETURNING paid_until`,
-        [link.business_id, link.amount]
+         SET paid_until = GREATEST(now(), trial_ends_at, COALESCE(paid_until, now())) + interval '${PERIOD_INTERVAL[period]}',
+             plan_price = COALESCE(plan_price, $2),
+             renew_auth = COALESCE($3, renew_auth), renew_card = COALESCE($4, renew_card),
+             renew_email = COALESCE($5, renew_email), renew_period = $6
+         WHERE id = $1 RETURNING paid_until, autorenew`,
+        [
+          link.business_id,
+          period === 'month' ? link.amount : (listPrice() ?? link.amount),
+          card?.authorization_code ?? null,
+          card ? `${(card.brand ?? 'Card').replace(/^./, (c) => c.toUpperCase())} ending ${card.last4 ?? ''}`.trim() : null,
+          card ? email : null,
+          period,
+        ]
       );
       if (!twice) await db.query(`UPDATE payment_links SET status = 'paid', paid_at = now() WHERE id = $1`, [link.id]);
       await logPayment(tx, link, 'recorded');
       const until = formatDate(plan[0].paid_until);
+      const offerRenew = card && !plan[0].autorenew;
       return {
         outcome: 'recorded' as const,
         ownerPhone: await ownerOf(),
         note: twice
-          ? `✅ Payment received twice for your plan, so we've added a second month. Your plan is paid until ${until}.`
-          : `✅ Thank you! Your Shop Ledger plan is paid until ${until}.`,
+          ? `✅ Payment received twice for Pro, so I've added another ${PERIOD_NAME[period]}. Pro is paid until ${until}.`
+          : `✅ Thank you! Shop Ledger Pro is paid until ${until}.${offerRenew ? `\n\nWant it to renew by itself? I'd charge the same card ${PERIOD_NAME[period] === '1 week' ? 'each week' : `every ${PERIOD_NAME[period]}`} on the day it ends and tell you each time. You can turn it off any time with AUTORENEW OFF.` : ''}`,
+        options: offerRenew ? [{ id: 'AUTORENEW ON', title: 'Renew automatically' }] : undefined,
         template: { kind: 'plan' as const, params: [`paid until ${until}`] },
       };
     }
@@ -377,8 +400,13 @@ ${recovered}` : rec.note,
 
   // Tell the seller after the records are safely saved.
   if (result.outcome === 'recorded') {
-    const receipt = 'receiptFor' in result && result.receiptFor ? [{ id: `RECEIPT ${result.receiptFor}`, title: 'Send receipt' }] : undefined;
-    await notifyOwner(result.ownerPhone!, { text: result.note!, options: receipt }, result.template!).catch((err) => console.error('Payment notice failed:', err));
+    const options =
+      'receiptFor' in result && result.receiptFor
+        ? [{ id: `RECEIPT ${result.receiptFor}`, title: 'Send receipt' }]
+        : 'options' in result
+          ? result.options
+          : undefined;
+    await notifyOwner(result.ownerPhone!, { text: result.note!, options }, result.template!).catch((err) => console.error('Payment notice failed:', err));
   }
   return result.outcome;
 }

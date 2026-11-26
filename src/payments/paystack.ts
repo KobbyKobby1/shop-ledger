@@ -108,6 +108,21 @@ export function serviceFee(amountGhs: number): number {
   return Math.round(Math.max((amountGhs * pct) / 100, min) * 100) / 100;
 }
 
+/**
+ * Charges a card the customer saved with us before (auto-renew of the seller's
+ * own Pro plan). Paystack reports the outcome; the caller verifies it like any
+ * payment, so it's recorded exactly once.
+ */
+export function chargeAuthorization(params: { email: string; amountGhs: number; authorizationCode: string; reference: string }) {
+  return call<{ status: string; reference: string }>('POST', '/transaction/charge_authorization', {
+    email: params.email,
+    amount: Math.round(params.amountGhs * 100),
+    authorization_code: params.authorizationCode,
+    reference: params.reference,
+    currency: 'GHS',
+  });
+}
+
 export interface VerifiedTransaction {
   status: string; // 'success' when paid
   reference: string;

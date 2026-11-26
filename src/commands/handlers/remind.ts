@@ -6,6 +6,7 @@ import { getPromise } from '../../db/promises';
 import { resolveCustomer } from '../names';
 import { CommandHandler, Reply } from '../types';
 import { debtLink, linkUrl } from '../../payments/links';
+import { billingOn, hasPro } from '../../billing/plan';
 import { paystackConfigured } from '../../payments/paystack';
 
 const DATE = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, day: 'numeric', month: 'short' });
@@ -70,13 +71,15 @@ export const handleRemind: CommandHandler = async (business, rest, rawMessage) =
     : '';
 
   const promised = await getPromise(customer.id);
+  // The pay link is a Pro feature; on Free the reminder asks them to pay you directly.
+  const payLink = paystackConfigured() && hasPro(business);
   const message =
     `Hello ${customer.name}, this is ${business.name}. ` +
     `A friendly reminder that ${formatGHS(balance)} is still outstanding${lastItem}. ` +
     (promised ? `You said you'd pay by ${formatShortDay(dayFromIso(promised))}. ` : '') +
-    (paystackConfigured()
-      ? `You can pay by MoMo or card here: ${linkUrl(await debtLink(business.id, customer.id, balance))} Thank you! 🙏`
-      : `Please let us know when you can pay. Thank you! 🙏`);
+    (payLink
+      ? `You can pay by MoMo or card here: ${linkUrl(await debtLink(business.id, customer.id, balance))} Thank you!`
+      : `Please let us know when you can pay. Thank you!`);
 
   return [
     `Reminder for ${customer.name} (owes ${formatGHS(balance)}). Tap the link to open WhatsApp and send it:`,
@@ -84,8 +87,11 @@ export const handleRemind: CommandHandler = async (business, rest, rawMessage) =
     '',
     `It says: "${message}"`,
     '',
-    paystackConfigured()
+    payLink
       ? 'When they pay through the link, it records itself.'
       : `When they pay, send: PAID ${customer.name} ${balance}`,
-  ].join('\n');
+    !payLink && billingOn() && paystackConfigured() ? '\nWith Shop Ledger Pro, reminders include a pay link and the payment records itself. Send PLAN to see Pro.' : null,
+  ]
+    .filter((l) => l !== null)
+    .join('\n');
 };

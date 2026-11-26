@@ -20,14 +20,14 @@ import { handleLink } from './handlers/link';
 import { handlePayout } from './handlers/payout';
 import { handlePromise } from './handlers/promise';
 import { handleExceptions } from './handlers/exceptions';
-import { handlePlan, handleSubscribe } from './handlers/plan';
+import { handlePlan, handleSubscribe, handleAutorenew } from './handlers/plan';
 import { handleShop } from './handlers/shop';
 import { handleDelete } from './handlers/delete';
 import { handleSupport } from './handlers/support';
 import { handleCase } from './handlers/cases';
 import { handleStaff } from './handlers/staff';
 import { isStaff } from '../payments/cases';
-import { ALLOWED_WHEN_EXPIRED, billingOn, formatDate, isLocked, planState, priceFor } from '../billing/plan';
+import { PRO_COMMANDS, PRO_WHAT, billingOn, hasPro, periodPrice, priceFor } from '../billing/plan';
 import { formatGHS } from './parser';
 import { publicUrl } from '../payments/links';
 import { CommandHandler, Reply, ReplyOption } from './types';
@@ -58,6 +58,7 @@ const HANDLERS: Record<string, CommandHandler> = {
   EXCEPTIONS: handleExceptions,
   PLAN: handlePlan,
   SUBSCRIBE: handleSubscribe,
+  AUTORENEW: handleAutorenew,
   SHOP: handleShop,
   DELETE: handleDelete,
   SUPPORT: handleSupport,
@@ -239,16 +240,16 @@ async function welcome(phone: string, name: string): Promise<Reply> {
   const price = priceFor(business);
   const trial =
     billingOn() && price !== null
-      ? `\nYour 14-day free trial has started (then ${formatGHS(price)} a month). Everything is included.\n`
+      ? `\nYou have *14 days of Pro free*, with everything included. After that you choose: keep Pro (from ${formatGHS(periodPrice(price, 'week'))} a week) or stay on Free. Recording sales, debts and reports is free for good.\n`
       : '';
   return {
     text: [
       `Welcome, ${business.name}! Your Shop Ledger is ready.`,
       trial,
-      'Record your first sale the way you\'d tell a friend:',
+      "Record your first sale the way you'd tell a friend:",
       'sold 2 jollof to Ama for 60 momo',
       '',
-      "I'll remember the price, the customer and the stock. To take MoMo payments straight to your account, tap Get paid by MoMo.",
+      "I'll remember the price and the customer, and keep track of who owes you. To take MoMo payments straight to your account, tap Get paid by MoMo.",
     ].join('\n'),
     options: [
       { id: 'SALE', title: 'Record a sale' },
@@ -342,11 +343,11 @@ export async function handleIncomingMessage(from: string, text: string): Promise
     };
   }
 
-  // Plan lapsed: reading and exporting still work, recording new things waits for renewal.
-  if (isLocked(business) && !ALLOWED_WHEN_EXPIRED.has(command)) {
+  // On Free: recording and reports carry on; the Pro features ask to upgrade.
+  if (PRO_COMMANDS.has(command) && !hasPro(business)) {
     return {
-      text: `Your Shop Ledger plan ended on ${formatDate(planState(business).until)}, so that's paused for now. Renew to carry on recording and taking payments. Your records are safe: REPORT, STATEMENT, EXPORT and OWED still work.`,
-      options: [{ id: 'SUBSCRIBE', title: 'Renew my plan' }],
+      text: `*${PRO_WHAT[command]}* is part of Shop Ledger Pro.\n\nYou're on the Free plan, so recording sales, expenses and debts, reports, reminders and EXPORT all still work. Pro starts at ${formatGHS(periodPrice(priceFor(business)!, 'week'))} a week.`,
+      options: [{ id: 'PLAN', title: 'See Pro plans' }],
     };
   }
 

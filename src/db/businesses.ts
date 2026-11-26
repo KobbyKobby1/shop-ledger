@@ -11,6 +11,10 @@ export interface Business {
   paystack_subaccount: string | null;
   slug: string | null;
   payments_paused: boolean; // set by staff, e.g. during an unresolved refund case
+  autorenew: boolean; // card auto-renew, switched on only by the seller
+  renew_auth: string | null; // reusable card authorization from their last card payment for Pro
+  renew_card: string | null; // "Visa ending 4081"
+  renew_period: 'week' | 'month' | 'quarter' | null;
 }
 
 export async function findBusinessByPhone(phone: string): Promise<Business | null> {

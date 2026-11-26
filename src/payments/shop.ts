@@ -1,7 +1,7 @@
 import express, { Request, Response, Router } from 'express';
 import { db } from '../db/pool';
 import { Business } from '../db/businesses';
-import { isLocked } from '../billing/plan';
+import { hasPro } from '../billing/plan';
 import { paystackConfigured } from './paystack';
 import { CartItem, cartLinkFor, findLink, publicUrl } from './links';
 import { messagePage, payPage, shopPage, ShopItem } from './pages';
@@ -62,7 +62,7 @@ export async function shopItems(businessId: number): Promise<(ShopItem & { produ
 /** Why a shop can't take orders right now, or null when it can. */
 export function closedReason(b: Business): string | null {
   if (!paystackConfigured() || !b.paystack_subaccount) return 'This shop isn’t taking online orders yet.';
-  if (isLocked(b) || b.payments_paused) return 'This shop isn’t taking online orders right now.';
+  if (!hasPro(b) || b.payments_paused) return 'This shop isn’t taking online orders right now.';
   return null;
 }
 
