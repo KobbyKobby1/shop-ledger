@@ -10,3 +10,6 @@ dist/
 .playwright-mcp/
 screenshots/
 brand-drafts/
+
+# Claude Code settings for this computer: never committed
+.claude/
