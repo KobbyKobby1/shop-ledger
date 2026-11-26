@@ -46,7 +46,7 @@ Bot replies:  Sale #231 recorded
 | Payment link | `LINK <what's being sold>` | `LINK 2 jollof`, `LINK jollof for 60` |
 | Where link payments go | `PAYOUT <network or bank> <number>` | `PAYOUT MTN 0551234567` |
 | Your shop page | `SHOP` | `SHOP` |
-| Your plan / pay for it | `PLAN` / `SUBSCRIBE` (or `RENEW`) | `PLAN` |
+| Your plan / pay for it | `PLAN`, `SUBSCRIBE WEEK`/`MONTH`/`QUARTER` (or `RENEW`), `AUTORENEW ON`/`OFF` | `PLAN` |
 | Bought on credit (you owe a supplier) | `OWE <supplier> <amount> \| <what for>` | `OWE Mama Ngozi 500 \| shea butter` |
 | Paid a supplier | `PAID TO <supplier> <amount>` | `PAID TO Mama Ngozi 200` |
 | Who you owe | `OWING` or `OWING <supplier>` | `OWING` |
