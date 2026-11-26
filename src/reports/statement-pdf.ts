@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { BODY, BOLD, useFonts } from './fonts';
 import fs from 'fs';
 import path from 'path';
 
@@ -49,8 +50,6 @@ const COLS = {
  * A printable statement a seller can hand to a bank or loan officer: the
  * business and period up top, the key figures in boxes, who owes them, then
  * every transaction in a shaded table, with page numbers.
- * ponytail: uses PDF's built-in Helvetica, which lacks some letters (e.g. Twi ɛ, ɔ);
- * embed a TTF font if names using them show up broken.
  */
 export function statementPdf(businessName: string, range: DayRange, s: Summary, txns: Transaction[]): Promise<Buffer> {
   const doc = new PDFDocument({
@@ -59,17 +58,18 @@ export function statementPdf(businessName: string, range: DayRange, s: Summary, 
     bufferPages: true, // page numbers are written at the end
     info: { Title: `${businessName} statement ${formatRange(range.from, range.to)}`, Author: 'Shop Ledger' },
   });
+  useFonts(doc);
   const chunks: Buffer[] = [];
   doc.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
   const bottom = () => doc.page.height - 60;
 
   // --- Header: the business leads; our mark sits small on the right.
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(22).text(businessName, L, 40, { width: 360 });
-  doc.font('Helvetica').fontSize(12).fillColor(INK).text(`Statement · ${formatRange(range.from, range.to)}`, L, doc.y + 2);
+  doc.fillColor(INK).font(BOLD).fontSize(22).text(businessName, L, 40, { width: 360 });
+  doc.font(BODY).fontSize(12).fillColor(INK).text(`Statement · ${formatRange(range.from, range.to)}`, L, doc.y + 2);
   doc.fontSize(9).fillColor(SOFT).text(`Prepared ${formatDay(today())} · all amounts in GHS`, L, doc.y + 2);
   if (SYMBOL) doc.image(SYMBOL, R - 30, 40, { width: 30, height: 30 });
-  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK).text('Shop Ledger', R - 120, 74, { width: 120, align: 'right' });
+  doc.font(BOLD).fontSize(8).fillColor(INK).text('Shop Ledger', R - 120, 74, { width: 120, align: 'right' });
   let y = Math.max(doc.y, 92) + 14;
   doc.moveTo(L, y).lineTo(R, y).lineWidth(1).strokeColor(RULE).stroke();
   y += 16;
@@ -91,9 +91,9 @@ export function statementPdf(businessName: string, range: DayRange, s: Summary, 
     const ty = y + Math.floor(i / 3) * (th + gap);
     doc.roundedRect(x, ty, tw, th, 8).fillColor(i === 2 ? INK : TINT).fill();
     const on = i === 2 ? '#FFFFFF' : INK;
-    doc.font('Helvetica').fontSize(8.5).fillColor(i === 2 ? '#C9D1EC' : SOFT).text(label.toUpperCase(), x + 12, ty + 11, { width: tw - 24, characterSpacing: 0.4 });
-    doc.font('Helvetica-Bold').fontSize(16).fillColor(value < 0 && i === 2 ? '#FCA5A5' : on).text(money(value), x + 12, ty + 25, { width: tw - 24 });
-    if (note) doc.font('Helvetica').fontSize(8).fillColor(i === 2 ? '#C9D1EC' : SOFT).text(note, x + 12, ty + 45, { width: tw - 24 });
+    doc.font(BODY).fontSize(8.5).fillColor(i === 2 ? '#C9D1EC' : SOFT).text(label.toUpperCase(), x + 12, ty + 11, { width: tw - 24, characterSpacing: 0.4 });
+    doc.font(BOLD).fontSize(16).fillColor(value < 0 && i === 2 ? '#FCA5A5' : on).text(money(value), x + 12, ty + 25, { width: tw - 24 });
+    if (note) doc.font(BODY).fontSize(8).fillColor(i === 2 ? '#C9D1EC' : SOFT).text(note, x + 12, ty + 45, { width: tw - 24 });
   });
   y += 2 * th + gap + 26;
 
@@ -102,7 +102,7 @@ export function statementPdf(businessName: string, range: DayRange, s: Summary, 
       doc.addPage();
       y = 50;
     }
-    doc.font('Helvetica-Bold').fontSize(12).fillColor(INK).text(text, L, y);
+    doc.font(BOLD).fontSize(12).fillColor(INK).text(text, L, y);
     y = doc.y + 8;
   };
 
@@ -114,10 +114,10 @@ export function statementPdf(businessName: string, range: DayRange, s: Summary, 
         doc.addPage();
         y = 50;
       }
-      doc.font('Helvetica').fontSize(9.5).fillColor(INK).text(d.name, L + 8, y, { width: 200 });
+      doc.font(BODY).fontSize(9.5).fillColor(INK).text(d.name, L + 8, y, { width: 200 });
       doc.fillColor(SOFT).text(phone(d.phone), L + 215, y, { width: 110 });
       doc.text(d.oldestUnpaidDays === 0 ? 'since today' : `${d.oldestUnpaidDays} ${d.oldestUnpaidDays === 1 ? 'day' : 'days'}`, L + 330, y, { width: 80 });
-      doc.font('Helvetica-Bold').fillColor(INK).text(money(d.balance), R - 96, y, { width: 88, align: 'right' });
+      doc.font(BOLD).fillColor(INK).text(money(d.balance), R - 96, y, { width: 88, align: 'right' });
       y += 16;
       doc.moveTo(L, y - 3).lineTo(R, y - 3).lineWidth(0.5).strokeColor(RULE).stroke();
     }
@@ -128,7 +128,7 @@ export function statementPdf(businessName: string, range: DayRange, s: Summary, 
   heading(`Transactions (${txns.length})`);
   const tableHeader = () => {
     doc.rect(L, y, W, 20).fillColor(INK).fill();
-    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#FFFFFF');
+    doc.font(BOLD).fontSize(8.5).fillColor('#FFFFFF');
     doc.text('DATE', COLS.date.x, y + 6, { width: COLS.date.w });
     doc.text('REF', COLS.ref.x, y + 6, { width: COLS.ref.w });
     doc.text('TYPE', COLS.type.x, y + 6, { width: COLS.type.w });
@@ -138,16 +138,16 @@ export function statementPdf(businessName: string, range: DayRange, s: Summary, 
   };
   tableHeader();
   if (txns.length === 0) {
-    doc.font('Helvetica').fontSize(9.5).fillColor(SOFT).text('No transactions in this period.', L + 8, y + 8);
+    doc.font(BODY).fontSize(9.5).fillColor(SOFT).text('No transactions in this period.', L + 8, y + 8);
   }
-  doc.font('Helvetica').fontSize(9);
+  doc.font(BODY).fontSize(9);
   txns.forEach((t, i) => {
     const h = Math.max(doc.heightOfString(t.details, { width: COLS.details.w }), 11) + 9;
     if (y + h > bottom()) {
       doc.addPage();
       y = 50;
       tableHeader();
-      doc.font('Helvetica').fontSize(9);
+      doc.font(BODY).fontSize(9);
     }
     if (i % 2 === 1) doc.rect(L, y, W, h).fillColor(TINT).fill();
     const ty = y + 5;
@@ -155,9 +155,9 @@ export function statementPdf(businessName: string, range: DayRange, s: Summary, 
     doc.text(t.ref, COLS.ref.x, ty, { width: COLS.ref.w });
     doc.fillColor(INK).text(t.type, COLS.type.x, ty, { width: COLS.type.w });
     doc.text(t.details, COLS.details.x, ty, { width: COLS.details.w });
-    doc.font('Helvetica-Bold').fillColor(t.amount < 0 ? RED : t.type === 'Repayment' ? GREEN : INK)
+    doc.font(BOLD).fillColor(t.amount < 0 ? RED : t.type === 'Repayment' ? GREEN : INK)
       .text(money(t.amount), COLS.amount.x, ty, { width: COLS.amount.w, align: 'right' });
-    doc.font('Helvetica');
+    doc.font(BODY);
     y += h;
   });
   doc.moveTo(L, y).lineTo(R, y).lineWidth(0.75).strokeColor(RULE).stroke();
@@ -168,7 +168,7 @@ export function statementPdf(businessName: string, range: DayRange, s: Summary, 
     doc.switchToPage(pages.start + i);
     doc.page.margins.bottom = 0; // writing below the margin would otherwise start a new page
     const fy = doc.page.height - 36;
-    doc.font('Helvetica').fontSize(8).fillColor(SOFT);
+    doc.font(BODY).fontSize(8).fillColor(SOFT);
     doc.text(`${businessName} · ${formatRange(range.from, range.to)} · prepared with Shop Ledger from the records the business kept`, L, fy, { width: W - 70, lineBreak: false });
     doc.text(`Page ${i + 1} of ${pages.count}`, R - 70, fy, { width: 70, align: 'right', lineBreak: false });
   }

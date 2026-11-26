@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { BODY, BOLD, useFonts } from './fonts';
 import fs from 'fs';
 import path from 'path';
 
@@ -84,6 +85,7 @@ export function receiptPdf(r: Receipt): Promise<Buffer> {
   // Page height to fit: header and totals, one row per line, the details at the foot (a reference takes two lines).
   const H = 236 + r.lines.length * 22 + (r.reference ? 28 : 0) + (r.customer ? 14 : 0) + (paidBy ? 14 : 0);
   const doc = new PDFDocument({ size: [W, H], margin: M, info: { Title: `${r.shop} receipt ${r.number}`, Author: 'Shop Ledger' } });
+  useFonts(doc);
   const chunks: Buffer[] = [];
   doc.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
@@ -100,14 +102,14 @@ export function receiptPdf(r: Receipt): Promise<Buffer> {
 
   // The shop: a letter badge and its name.
   doc.roundedRect(M, M, 34, 34, 9).fillColor(INK).fill();
-  doc.font('Helvetica-Bold').fontSize(16).fillColor('#FFFFFF').text((r.shop.trim()[0] ?? 'S').toUpperCase(), M, M + 10, { width: 34, align: 'center' });
+  doc.font(BOLD).fontSize(16).fillColor('#FFFFFF').text((r.shop.trim()[0] ?? 'S').toUpperCase(), M, M + 10, { width: 34, align: 'center' });
   doc.fillColor(INK).fontSize(15).text(r.shop, M + 44, M + 2, { width: inner - 44 });
-  doc.font('Helvetica').fontSize(8.5).fillColor(SOFT).text(`Receipt #${r.number} · ${when}`, M + 44, doc.y + 1, { width: inner - 44 });
+  doc.font(BODY).fontSize(8.5).fillColor(SOFT).text(`Receipt #${r.number} · ${when}`, M + 44, doc.y + 1, { width: inner - 44 });
   doc.y = Math.max(doc.y, M + 34);
 
   // Paid, or still to be paid.
   const label = credit ? 'ON CREDIT · TO BE PAID' : 'PAID';
-  doc.font('Helvetica-Bold').fontSize(8.5);
+  doc.font(BOLD).fontSize(8.5);
   const lw = doc.widthOfString(label, { characterSpacing: 0.8 }) + 16;
   const ly = doc.y + 12;
   doc.roundedRect(M, ly, lw, 18, 9).fillColor(credit ? AMBER_L : GREEN_L).fill();
@@ -118,7 +120,7 @@ export function receiptPdf(r: Receipt): Promise<Buffer> {
   doc.fontSize(10.5).fillColor(INK);
   for (const l of r.lines) {
     const y = doc.y;
-    doc.font('Helvetica').text(l.what, M, y, { width: inner - 90 });
+    doc.font(BODY).text(l.what, M, y, { width: inner - 90 });
     const after = doc.y;
     doc.text(money(l.amount), W - M - 90, y, { width: 90, align: 'right' });
     doc.y = Math.max(after, doc.y) + 6;
@@ -127,18 +129,18 @@ export function receiptPdf(r: Receipt): Promise<Buffer> {
 
   const total = r.lines.reduce((s, l) => s + l.amount, 0);
   const y = doc.y;
-  doc.font('Helvetica-Bold').fontSize(11).fillColor(INK).text('Total', M, y + 5);
+  doc.font(BOLD).fontSize(11).fillColor(INK).text('Total', M, y + 5);
   doc.fontSize(18).text(money(total), M, y, { width: inner, align: 'right' });
   doc.y += 10;
 
-  doc.font('Helvetica').fontSize(9.5).fillColor(SOFT);
+  doc.font(BODY).fontSize(9.5).fillColor(SOFT);
   if (r.method && !credit) doc.text(`Paid by ${r.method}`, M);
   if (r.customer) doc.text(`Customer: ${r.customer}`, M);
   if (r.reference) doc.text(`Payment reference: ${r.reference}`, M);
-  doc.moveDown(1.4).fillColor(INK).font('Helvetica-Bold').fontSize(10.5).text('Thank you!', M, doc.y, { width: inner, align: 'center' });
+  doc.moveDown(1.4).fillColor(INK).font(BOLD).fontSize(10.5).text('Thank you!', M, doc.y, { width: inner, align: 'center' });
   // The shop is the star of its receipt; ours stays small at the foot.
   const foot = 'Recorded with Shop Ledger';
-  doc.font('Helvetica').fontSize(7.5).fillColor(SOFT);
+  doc.font(BODY).fontSize(7.5).fillColor(SOFT);
   const fw = doc.widthOfString(foot) + (SYMBOL ? 13 : 0);
   const fx = M + (inner - fw) / 2;
   const fy = doc.y + 4;
