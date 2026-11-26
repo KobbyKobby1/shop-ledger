@@ -209,21 +209,39 @@ the promised day. The thresholds are constants in `src/reports/exceptions.ts`.
 
 ### Plans and billing
 
-- New shops get a **14-day free trial** with everything included. `PLAN` shows
-  the days left; `SUBSCRIBE` sends a payment link for one month
-  (`PLAN_PRICE_GHS`, GHS 50 to start). The payment goes to the platform's own
-  Paystack account (no split, no service fee). It adds a month from the later
-  of today or the end of what they have, so paying early loses nothing.
-- **A seller's first payment locks their price**, so founding sellers keep
-  GHS 50 when `PLAN_PRICE_GHS` goes up for new sellers. To end a founding price
-  after its year, update `plan_price` for that business by hand.
-- Reminders go out at 10:00 three days before the plan ends and on the day.
-- **When a plan lapses, nothing is deleted and reading never locks:** `REPORT`,
-  `STATEMENT`, `EXPORT`, `RECEIPT`, `OWED`, `OWING`, `EXCEPTIONS`, `PLAN` and `SUBSCRIBE` keep
-  working; recording new things, links and the shop page wait for renewal.
-  Customers can still pay links that were already sent.
-- Leave `PLAN_PRICE_GHS` empty to switch billing off: no trial countdown and
-  nobody is ever locked out.
+- **Free, for good:** recording sales, expenses and debts, reports, `OWED`,
+  reminders (without a pay link), receipts, `UNDO`, and `EXPORT`. Export is
+  free on purpose: a seller can always take their records with them.
+- **Pro:** `LINK`, `SHOP`, `STATEMENT`, automatic `SUMMARY` reports, and a pay
+  link inside `REMIND`. A Free seller who tries one gets a short "that's
+  part of Pro" reply with a **See Pro plans** button.
+- New shops get **14 days of Pro free**. Three days before it ends they get
+  their own numbers (sales recorded, money owed to them, money collected by
+  link) with **Keep Pro** / **Stay on Free**. If they do nothing they move
+  to Free; nothing is deleted.
+- **Prices** come from `PLAN_PRICE_GHS` (the monthly price, GHS 50 to start):
+  a week is 30% of it (GHS 15), 3 months 2.8× (GHS 140). `PLAN` shows them;
+  `SUBSCRIBE WEEK | MONTH | QUARTER` sends a pay link (MoMo or card). The
+  money goes to the platform's own Paystack account. Paying early loses
+  nothing: time is added from the later of today or the end of what they have.
+- **A seller's first payment locks their monthly price**, so founding sellers
+  keep GHS 50 when `PLAN_PRICE_GHS` goes up. To end a founding price after its
+  year, update `plan_price` for that business by hand.
+- **Card auto-renew is never on by default.** On the Pro checkout page the
+  *person paying* can tick "save my card so Pro can renew automatically";
+  that choice travels with their own Paystack payment, so nobody else's tick
+  counts. The seller then turns it on with `AUTORENEW ON`, which shows the
+  card and email to be charged and asks them to confirm it's theirs.
+  `AUTORENEW OFF` stops it. Each Pro period is charged at most once; if the
+  charge fails, nothing is taken and the seller gets a pay link.
+- Reminders go out at 10:00: three days before Pro ends (one day for a weekly
+  plan) and on the day. Sellers with auto-renew on aren't reminded.
+- **Public pages:** `/plans` compares Free and Pro; `/check` is a 1-minute,
+  7-question check that estimates what's owed to the shop and what may never
+  come back (5–15%, as Ghanaian shopkeepers report), then shows the fixes that
+  match. It runs in the browser and stores nothing.
+- Leave `PLAN_PRICE_GHS` empty to switch billing off: everyone gets every
+  feature and there's no trial countdown.
 - A one-off setup fee (loading a seller's products, prices and existing debts)
   is handled by hand for now; there's no command for it.
 

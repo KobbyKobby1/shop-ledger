@@ -317,6 +317,7 @@ ${iconTags()}
   .plan ul { list-style:none; margin:0; padding:26px 0 0; border-top:1px solid rgba(255,255,255,.12); display:flex; flex-direction:column; gap:14px; font-size:16px; }
   .plan li { display:flex; gap:12px; align-items:flex-start; } .plan li svg { flex:none; color:var(--mint); }
   .btn-plan { margin-top:auto; justify-content:center; min-height:56px; font-size:16px; background:var(--green-l); }
+  .plan .compare { align-self:center; color:#C9D1EC; font-size:14px; font-weight:600; } .plan .compare:hover { color:#fff; }
   .side-cards { flex:5 1 340px; min-width:0; display:flex; flex-direction:column; gap:24px; }
   .side-cards .card { flex:1; background:var(--paper); border-radius:24px; gap:12px; }
   .side-cards h3 { font-size:19px; } .side-cards .t { display:flex; align-items:center; gap:12px; }
@@ -412,6 +413,7 @@ ${iconTags()}
       ${cta('Start free on WhatsApp', 'btn-indigo btn-hero', `<span class="wa">${svg(ICON.chat)}</span>`, svg(ICON.arrow, 18))}
       <span class="note">${svg(ICON.check, 18)}<span>Setup: <strong>two messages</strong></span></span>
     </div>
+    <p class="small rise d5"><a href="/check">How much is owed to your shop? Take the 1-minute check</a></p>
     <p class="small rise d5">${price !== null ? '14 days free · ' : ''}No app to download · No passwords or forms</p>
     <div class="works rise d6">
       <p class="display">TAKE PAYMENTS BY</p>
