@@ -211,6 +211,8 @@ ${iconTags()}
   .island { position:absolute; top:11px; left:50%; margin-left:-62px; width:124px; height:36px; border-radius:20px; background:#000; z-index:6; }
   .status { height:54px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:6px 30px 0 40px; color:#0A0A0A;
     font-size:16px; font-weight:600; position:relative; z-index:5; }
+  .status .clock { font-family:-apple-system,'SF Pro Text','Inter',sans-serif; font-weight:600; letter-spacing:-.01em; width:54px; text-align:center; }
+  .status .sys { display:flex; align-items:center; gap:6px; }
   .chat-head { flex:none; display:flex; align-items:center; gap:10px; padding:6px 14px 10px 8px; background:rgba(247,246,241,.94); border-bottom:.5px solid rgba(0,0,0,.14); }
   .avatar { position:relative; width:38px; height:38px; border-radius:50%; flex:none; }
   .avatar img { width:38px; height:38px; border-radius:50%; display:block; }
@@ -428,7 +430,11 @@ ${iconTags()}
         <span class="side l" style="top:264px;height:58px"></span><span class="side r" style="top:220px;height:92px"></span>
         <div class="bezel"><div class="screen">
           <div class="island"></div>
-          <div class="status"><span>9:41</span><span>●●●</span></div>
+          <div class="status"><span class="clock">9:41</span><span class="sys">
+            <svg width="19" height="12" viewBox="0 0 19 12" fill="currentColor" aria-hidden="true"><rect x="0" y="8" width="3.2" height="4" rx="1"/><rect x="5" y="5.5" width="3.2" height="6.5" rx="1"/><rect x="10" y="3" width="3.2" height="9" rx="1"/><rect x="15" y="0" width="3.2" height="12" rx="1"/></svg>
+            <svg width="17" height="12" viewBox="0 0 17 12" fill="currentColor" aria-hidden="true"><path d="M8.5 2.4c2.4 0 4.6.9 6.3 2.5l1.2-1.3A10.6 10.6 0 0 0 8.5.6 10.6 10.6 0 0 0 1 3.6l1.2 1.3a8.8 8.8 0 0 1 6.3-2.5z"/><path d="M8.5 6c1.4 0 2.6.5 3.6 1.4l1.2-1.3a7 7 0 0 0-9.6 0l1.2 1.3c1-.9 2.2-1.4 3.6-1.4z"/><path d="M8.5 9.4c.6 0 1.1.2 1.5.6L8.5 11.7 7 10a2.2 2.2 0 0 1 1.5-.6z"/></svg>
+            <svg width="27" height="13" viewBox="0 0 27 13" aria-hidden="true"><rect x=".5" y=".5" width="22" height="12" rx="3.6" fill="none" stroke="currentColor" opacity=".38"/><rect x="2.2" y="2.2" width="16.5" height="8.6" rx="2.2" fill="currentColor"/><path d="M24.2 4.4v4.2a2.2 2.2 0 0 0 0-4.2z" fill="currentColor" opacity=".45"/></svg>
+          </span></div>
           <div class="chat-head">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
             <span class="avatar"><img src="/brand/app-icon.svg" alt="" width="38" height="38"></span>
