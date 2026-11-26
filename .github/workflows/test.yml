@@ -1,0 +1,28 @@
+# Runs the type check and the test suite on every push and pull request, so a
+# broken change is caught before it's deployed. The tests need no database or
+# secrets (DATABASE_URL is a placeholder that is never connected to).
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: postgresql://unused@127.0.0.1:1/none
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # zlib.crc32 (the Excel export) needs Node 22.2+
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: npm test
