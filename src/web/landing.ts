@@ -143,8 +143,8 @@ ${iconTags()}
 
   /* Buttons */
   .btn { display:inline-flex; align-items:center; gap:10px; text-decoration:none; font-weight:600; border-radius:12px;
-    transition:transform .18s ease,box-shadow .18s ease,background-color .18s ease; }
-  .btn:hover { transform:translateY(-2px); } .btn:active { transform:scale(.97); }
+    transition:transform 160ms cubic-bezier(0.23,1,0.32,1),box-shadow 160ms ease,background-color 160ms ease; }
+  .btn:active { transform:scale(.97); }
   .btn:focus-visible, summary:focus-visible, a:focus-visible { outline:3px solid var(--gold); outline-offset:3px; }
   .btn.off { opacity:.6; pointer-events:none; }
   .btn-green { background:var(--green); color:#fff; } .btn-green:hover { background:var(--green-d); color:#fff; }
@@ -197,8 +197,7 @@ ${iconTags()}
     background:radial-gradient(closest-side,rgba(78,222,163,.38),rgba(78,222,163,0)); }
   .floor { position:absolute; bottom:22px; left:50%; margin-left:-150px; width:300px; height:34px; border-radius:50%; filter:blur(6px);
     background:radial-gradient(closest-side,rgba(18,30,66,.45),rgba(18,30,66,0)); }
-  .tilt { transform:rotateY(-15deg) rotateX(6deg) rotateZ(1.5deg); transition:transform 1s cubic-bezier(.2,.8,.2,1); transform-style:preserve-3d; }
-  .stage:hover .tilt { transform:rotateY(-4deg) rotateX(2deg) rotateZ(.4deg); }
+  .tilt { transform:rotateY(-15deg) rotateX(6deg) rotateZ(1.5deg); transition:transform 600ms cubic-bezier(0.77,0,0.175,1); transform-style:preserve-3d; }
   .phone { position:relative; width:384px; height:806px; border-radius:66px; padding:4px;
     background:linear-gradient(140deg,#e4e1da 0%,#9a968e 18%,#d6d2ca 36%,#837f78 58%,#c9c5bd 78%,#8d8982 100%);
     box-shadow:0 0 0 1px rgba(0,0,0,.35),inset 0 0 0 1px rgba(255,255,255,.55),inset 0 2px 3px rgba(255,255,255,.4),inset 0 -2px 4px rgba(0,0,0,.25),
@@ -248,9 +247,8 @@ ${iconTags()}
   .home-bar { position:absolute; bottom:8px; left:50%; margin-left:-67px; width:134px; height:5px; border-radius:3px; background:#0A0A0A; z-index:6; }
   .shine { position:absolute; inset:0; pointer-events:none; z-index:7; border-radius:52px; overflow:hidden;
     background:linear-gradient(125deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,.05) 26%,rgba(255,255,255,0) 42%); }
-  .shine i { position:absolute; top:-20%; left:0; width:34%; height:140%; background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.16),rgba(255,255,255,0)); }
   .float-card { position:absolute; z-index:10; display:flex; align-items:center; gap:12px; padding:14px 18px 14px 14px; border-radius:18px;
-    background:rgba(255,255,255,.9); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border:1px solid var(--line); box-shadow:0 24px 48px -18px rgba(18,30,66,.35); }
+    background:rgba(255,255,255,.96); border:1px solid var(--line); box-shadow:0 24px 48px -18px rgba(18,30,66,.35); }
   .float-card.sales { top:120px; right:-4px; } .float-card.tab { bottom:40px; left:-8px; }
   .float-card .ic { width:42px; height:42px; border-radius:12px; background:#D1FAE5; color:var(--green-d); display:flex; align-items:center; justify-content:center; }
   .float-card .km { width:40px; height:40px; border-radius:50%; background:var(--ink); color:#fff; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:700; }
@@ -297,9 +295,8 @@ ${iconTags()}
   .feat-head { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:20px 48px; padding-left:24px; }
   .feat-head > div { display:flex; flex-direction:column; gap:12px; max-width:620px; }
   .feat-head p { margin:0; max-width:420px; font-size:16px; line-height:1.6; color:var(--text); }
-  .lift { transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s ease,border-color .3s ease; }
-  .lift:hover { transform:translateY(-5px); box-shadow:0 22px 44px -16px rgba(18,30,66,.22); border-color:rgba(5,150,105,.45); }
-  .lift-icon { transition:transform .3s cubic-bezier(.2,.8,.2,1); } .lift:hover .lift-icon { transform:rotate(-6deg) scale(1.08); }
+  .lift { transition:transform 200ms cubic-bezier(0.23,1,0.32,1),box-shadow 200ms ease,border-color 200ms ease; }
+  .lift-icon { transition:transform 200ms cubic-bezier(0.23,1,0.32,1); }
 
   /* Pricing */
   .price-row { display:flex; flex-wrap:wrap; gap:24px; align-items:stretch; }
@@ -332,7 +329,7 @@ ${iconTags()}
   details[open] { border-color:rgba(5,150,105,.45); box-shadow:0 12px 30px -18px rgba(18,30,66,.25); }
   summary { list-style:none; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:22px 24px; font-size:18px; font-weight:700; }
   summary::-webkit-details-marker { display:none; }
-  .chev { flex:none; color:var(--muted); transition:transform .3s cubic-bezier(.2,.8,.2,1); } details[open] .chev { transform:rotate(180deg); }
+  .chev { flex:none; color:var(--muted); transition:transform 200ms cubic-bezier(0.23,1,0.32,1); } details[open] .chev { transform:rotate(180deg); }
   details p { margin:0; padding:0 24px 22px; font-size:15px; line-height:1.7; color:var(--text); }
 
   /* Final call + footer */
@@ -357,8 +354,8 @@ ${iconTags()}
 
   /* Motion */
   @keyframes rise { from { opacity:0; transform:translateY(22px); } to { opacity:1; transform:none; } }
-  .rise { animation:rise .9s cubic-bezier(.2,.8,.2,1) both; }
-  .d1{animation-delay:.08s}.d2{animation-delay:.18s}.d3{animation-delay:.3s}.d4{animation-delay:.42s}.d5{animation-delay:.55s}.d6{animation-delay:.7s}
+  .rise { animation:rise 600ms cubic-bezier(0.23,1,0.32,1) both; }
+  .d1{animation-delay:0ms}.d2{animation-delay:60ms}.d3{animation-delay:120ms}.d4{animation-delay:180ms}.d5{animation-delay:240ms}.d6{animation-delay:300ms}
   @keyframes phoneIn { from { opacity:0; transform:translateY(60px) scale(.94); } to { opacity:1; transform:none; } }
   .phone-in { animation:phoneIn 1.2s .25s cubic-bezier(.16,1,.3,1) both; }
   @keyframes draw { from { stroke-dashoffset:300; } to { stroke-dashoffset:0; } }
@@ -367,16 +364,33 @@ ${iconTags()}
   .float { animation:float 6.5s ease-in-out infinite; } .float-b { animation:float 7s ease-in-out -2.4s infinite; } .float-c { animation:float 8s ease-in-out -4.6s infinite; }
   @keyframes floorPulse { 0%,100% { transform:scale(1); opacity:.5; } 50% { transform:scale(.86); opacity:.32; } }
   .floor { animation:floorPulse 6.5s ease-in-out infinite; }
-  @keyframes sweep { 0%,70% { transform:translateX(-140%) rotate(18deg); } 100% { transform:translateX(240%) rotate(18deg); } }
-  .shine i { animation:sweep 9s cubic-bezier(.5,0,.3,1) 2s infinite; }
   @keyframes msgIn { from { opacity:0; transform:translateY(12px) scale(.94); } to { opacity:1; transform:none; } }
-  [data-step].on { animation:msgIn .45s cubic-bezier(.2,.9,.25,1.2) both; }
+  [data-step].on { animation:msgIn 300ms cubic-bezier(0.23,1,0.32,1) both; }
+  /* The loop fades the chat out and back in instead of cutting to empty. */
+  .chat { transition:opacity 300ms cubic-bezier(0.23,1,0.32,1); } .chat.out { opacity:0; }
+  /* The cards' values change with the chat: a short fade draws the eye to it. */
+  @keyframes valIn { from { opacity:.35; } }
+  .flash { animation:valIn 200ms cubic-bezier(0.23,1,0.32,1); }
   @keyframes dot { 0%,60%,100% { transform:translateY(0); opacity:.35; } 30% { transform:translateY(-4px); opacity:1; } }
-  @keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(16,185,129,.55); } 100% { box-shadow:0 0 0 10px rgba(16,185,129,0); } }
-  .live { animation:pulse 1.8s ease-out infinite; }
+  @keyframes pulse { from { transform:scale(1); opacity:.55; } to { transform:scale(2.2); opacity:0; } }
+  .live { position:relative; }
+  .live::after { content:""; position:absolute; inset:0; border-radius:50%; background:var(--green-l); animation:pulse 1.8s cubic-bezier(0.23,1,0.32,1) infinite; }
   @keyframes ticker { from { transform:translateX(0); } to { transform:translateX(-50%); } }
   .ticker { animation:ticker 32s linear infinite; }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
+  .ticker-band:hover .ticker, .ticker-band:focus-within .ticker { animation-play-state:paused; }
+  /* Hover motion only where there's a mouse: on a phone a tapped card would stay lifted. */
+  @media (hover: hover) and (pointer: fine) {
+    .btn:hover { transform:translateY(-2px); }
+    .lift:hover { transform:translateY(-5px); box-shadow:0 22px 44px -16px rgba(18,30,66,.22); border-color:rgba(5,150,105,.45); }
+    .lift:hover .lift-icon { transform:rotate(-6deg) scale(1.08); }
+    .stage:hover .tilt { transform:rotateY(-4deg) rotateX(2deg) rotateZ(.4deg); }
+  }
+  /* Reduced motion: no movement, but things still fade in gently instead of snapping. */
+  @keyframes fade { from { opacity:0; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation:none !important; transition:none !important; }
+    .rise, .phone-in { animation:fade 200ms ease both !important; }
+  }
 
   @media (max-width:600px) {
     .hide-sm { display:none !important; }
@@ -468,7 +482,7 @@ ${iconTags()}
           </div>
           <div class="compose">${svg('<path d="M12 5v14M5 12h14"/>', 24)}<span>Message</span></div>
           <span class="home-bar"></span>
-          <div class="shine"><i></i></div>
+          <div class="shine"></div>
         </div></div>
       </div>
     </div></div></div>
@@ -577,8 +591,21 @@ ${iconTags()}
 (function () {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   var parts = document.querySelectorAll('[data-step]'), st = document.getElementById('st');
-  var sales = document.getElementById('sales'), tab = document.getElementById('tab');
+  var sales = document.getElementById('sales'), tab = document.getElementById('tab'), chat = document.querySelector('.chat');
   var delays = [700, 1000, 1500, 2600, 1100, 1300, 2400, 1200, 4200], step = 0;
+  // A card whose value changed fades in briefly, so the eye follows the chat's effect.
+  function flash(el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  function set(el, html, isText) {
+    if ((isText ? el.textContent : el.innerHTML) === html) return;
+    if (isText) el.textContent = html; else el.innerHTML = html;
+    flash(el);
+  }
+  function next() {
+    if (step < 8) { step++; show(); return; }
+    // End of the story: fade the chat out, start over, fade it back in.
+    chat.classList.add('out');
+    setTimeout(function () { step = 0; show(); chat.classList.remove('out'); }, 320);
+  }
   function show() {
     var typing = step === 2 || step === 5 || step === 7;
     parts.forEach(function (el) {
@@ -587,10 +614,10 @@ ${iconTags()}
     });
     st.textContent = typing ? 'typing…' : 'online';
     st.className = typing ? 'typing' : '';
-    sales.textContent = step >= 8 ? 'GHS 1,450.00' : 'GHS 1,360.00';
+    set(sales, step >= 8 ? 'GHS 1,450.00' : 'GHS 1,360.00', true);
     var t = step >= 8 ? ['#10B981', '#047857', 'Settled'] : step >= 3 ? ['#F59E0B', '#92400E', 'GHS 90.00 owed'] : ['#94A3B8', '#5B6478', 'No open tab'];
-    tab.innerHTML = '<i style="background:' + t[0] + '"></i><span style="color:' + t[1] + '">' + t[2] + '</span>';
-    setTimeout(function () { step = step >= 8 ? 0 : step + 1; show(); }, delays[step] || 1200);
+    set(tab, '<i style="background:' + t[0] + '"></i><span style="color:' + t[1] + '">' + t[2] + '</span>', false);
+    setTimeout(next, delays[step] || 1200);
   }
   show();
 })();
