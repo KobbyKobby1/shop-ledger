@@ -5,7 +5,7 @@ import { getBalance } from '../db/credit';
 import { clearPromise } from '../db/promises';
 import { closestMatch, formatGHS, internationalPhone } from '../commands/parser';
 import { notifyOwner } from '../whatsapp/notify';
-import { applyRecovery, openCase } from './cases';
+import { applyRecovery, notifyStaff, openCase } from './cases';
 import { PERIOD_INTERVAL, PERIOD_NAME, Period, formatDate, listPrice } from '../billing/plan';
 import { channelName, serviceFee, VerifiedTransaction } from './paystack';
 
@@ -306,14 +306,22 @@ export async function completePayment(tx: VerifiedTransaction): Promise<'recorde
     if (!link) {
       console.error(`Payment ${tx.reference}: Paystack says it was paid, but it matches no payment link. Check the Paystack dashboard.`);
       await logPayment(tx, null, 'rejected');
-      return { outcome: 'rejected' as const };
+      return {
+        outcome: 'rejected' as const,
+        alert: `⚠️ Payment needs checking
+Paystack confirmed ${tx.currency} ${(tx.amount / 100).toFixed(2)} (reference ${tx.reference}), but it matches no payment link, so nothing was recorded. Check it in the Paystack dashboard and refund or record it by hand.`,
+      };
     }
     // The customer pays the vendor's price plus the service fee.
     const expected = Math.round((parseFloat(link.amount) + parseFloat(link.fee)) * 100);
     if (tx.currency !== 'GHS' || tx.amount !== expected) {
       console.error(`Payment ${tx.reference}: Paystack reported ${tx.currency} ${tx.amount / 100}, link expects GHS ${expected / 100}`);
       await logPayment(tx, link, 'rejected');
-      return { outcome: 'rejected' as const };
+      return {
+        outcome: 'rejected' as const,
+        alert: `⚠️ Payment needs checking
+Link ${link.code}: Paystack confirmed ${tx.currency} ${(tx.amount / 100).toFixed(2)} but the link expects GHS ${(expected / 100).toFixed(2)}, so it wasn't recorded as a sale. Reference ${tx.reference}. Check it in the Paystack dashboard.`,
+      };
     }
 
     const ownerOf = async () =>
@@ -410,6 +418,9 @@ ${recovered}` : rec.note,
       template: { kind: 'payment' as const, params: [link.payer_name, formatGHS(parseFloat(link.amount)), rec.what] },
     };
   });
+
+  // A paid amount we couldn't match: staff look at it (once; a repeat report finds it logged).
+  if (result.outcome === 'rejected' && 'alert' in result && result.alert) await notifyStaff(result.alert);
 
   // Tell the seller after the records are safely saved.
   if (result.outcome === 'recorded') {
