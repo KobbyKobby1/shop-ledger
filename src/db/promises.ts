@@ -4,7 +4,7 @@ import { db } from './pool';
 export async function setPromise(businessId: number, customerId: number, isoDay: string): Promise<void> {
   await db.query(
     `INSERT INTO payment_promises (business_id, customer_id, promised_for) VALUES ($1, $2, $3::date)
-     ON CONFLICT (customer_id) DO UPDATE SET promised_for = EXCLUDED.promised_for, created_at = now()`,
+     ON CONFLICT (customer_id) DO UPDATE SET promised_for = EXCLUDED.promised_for, created_at = now(), nudged_for = NULL`,
     [businessId, customerId, isoDay]
   );
 }

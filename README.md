@@ -41,7 +41,7 @@ Bot replies:  Sale #231 recorded
 | Credit repayment | `PAID <customer> <amount>` | `PAID Kwame 50` |
 | Who owes you | `OWED` or `OWED <customer>` | `OWED Kwame` |
 | Chase a debt | `REMIND <customer> [phone]` (or `REMIND` for a list) | `REMIND Kwame 0551234567` |
-| Promise to pay | `PROMISE <customer> <day>` | `PROMISE Kwame friday`, `PROMISE Kwame 25/10` |
+| Promise to pay | `PROMISE <customer> <day>` (nudges you 3 days before, the day before and on the day) | `PROMISE Kwame friday`, `PROMISE Kwame 25/10` |
 | What needs attention | `EXCEPTIONS` (or `X`, `PROBLEMS`) | `X` |
 | Payment link | `LINK <what's being sold>` | `LINK 2 jollof`, `LINK jollof for 60` |
 | Where link payments go | `PAYOUT <network or bank> <number>` | `PAYOUT MTN 0551234567` |
@@ -188,6 +188,16 @@ stock goes down, and the owner gets *🛒 New order!* with the items, the
 customer's number and the delivery address. Prices always come from the
 shop's own list on the server; quantities are whole numbers 1-99. The page
 needs `PAYOUT` set first, and closes while the owner's plan has lapsed.
+
+### Promise reminders
+
+When a customer promises to pay (`PROMISE Kwame friday`), the owner gets a
+message at 09:00 three days before, the day before and on the day, with
+**[Remind Kwame]** (a ready-to-send reminder with a pay link on Pro) and
+**[Who owes me]**. Each nudge goes once (claimed per day); a new promise date
+starts them again; a customer who has paid up is skipped and their promise
+cleared. Outside WhatsApp's 24h window they go as the `promise_due` template
+(`WHATSAPP_PROMISE_TEMPLATE`). Free for every seller.
 
 ### What needs attention (exceptions)
 

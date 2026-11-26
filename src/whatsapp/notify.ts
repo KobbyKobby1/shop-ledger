@@ -33,6 +33,14 @@ export const TEMPLATES = {
     buttonText: 'My plan',
     button: 'PLAN',
   },
+  promise: {
+    env: 'WHATSAPP_PROMISE_TEMPLATE',
+    name: 'promise_due',
+    body: 'Payment promise: {{1}} said they would pay you {{2}} {{3}}. Tap below to send them a friendly reminder.',
+    example: ['Kwame', 'GHS 60.00', 'by Friday 29 Nov'],
+    buttonText: 'Send a reminder',
+    button: 'OWED',
+  },
 } as const;
 
 export type TemplateKind = keyof typeof TEMPLATES;

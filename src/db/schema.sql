@@ -229,6 +229,9 @@ CREATE TABLE IF NOT EXISTS payment_promises (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (customer_id)
 );
+-- The last day the owner was nudged about this promise (3 days before, the
+-- day before, on the day); cleared when the promise date changes.
+ALTER TABLE payment_promises ADD COLUMN IF NOT EXISTS nudged_for DATE;
 
 -- Multi-step chats (the shop's name during sign-up), keyed by phone.
 CREATE TABLE IF NOT EXISTS conversation_state (

@@ -1,5 +1,7 @@
 import { db } from '../db/pool';
-import { Period, addDays, isPeriodEnd, isoDay, periodRange, timeNow, today, formatRange } from '../commands/dates';
+import { Period, addDays, dayFromIso, formatShortDay, isPeriodEnd, isoDay, periodRange, timeNow, today, formatRange } from '../commands/dates';
+import { getBalance } from '../db/credit';
+import { clearPromise } from '../db/promises';
 import { notifyOwner } from '../whatsapp/notify';
 import { billingOn, formatDate, hasPro, periodPrice, planState, priceFor, PERIOD_NAME } from '../billing/plan';
 import { Business } from '../db/businesses';
@@ -112,6 +114,60 @@ export async function sendPlanReminders(now = new Date()): Promise<number> {
   return sent;
 }
 
+// Promise nudges go out from this time of day (Accra): 3 days before a
+// customer's promised day, the day before, and on the day, so the seller
+// isn't caught by surprise and can send a friendly reminder in one tap.
+const PROMISE_TIME = '09:00';
+
+/** Sends the promise nudges that are due. Each promise is claimed per day first, so only one server sends it. */
+export async function sendPromiseNudges(now = new Date()): Promise<number> {
+  if (timeNow(now) < PROMISE_TIME) return 0;
+  const day = isoDay(today(now));
+  const { rows } = await db.query<{ business_id: number; customer_id: number; name: string; phone: string; days: number; due: string }>(
+    `UPDATE payment_promises p SET nudged_for = $1::date
+     FROM customers c, businesses b
+     WHERE c.id = p.customer_id AND b.id = p.business_id
+       AND (p.promised_for - $1::date) IN (3, 1, 0)
+       AND (p.nudged_for IS NULL OR p.nudged_for < $1::date)
+     RETURNING p.business_id, p.customer_id, c.name, b.owner_whatsapp_number AS phone,
+               (p.promised_for - $1::date) AS days, to_char(p.promised_for, 'YYYY-MM-DD') AS due`,
+    [day]
+  );
+  let sent = 0;
+  for (const p of rows) {
+    try {
+      const balance = await getBalance(p.business_id, p.customer_id);
+      if (balance <= 0) {
+        await clearPromise(p.customer_id); // already paid: nothing to nudge about
+        continue;
+      }
+      const date = formatShortDay(dayFromIso(p.due));
+      const amount = formatGHS(balance);
+      const text =
+        p.days === 0
+          ? `*${p.name} promised to pay you ${amount} today.*\nIf it hasn't come in yet, a friendly reminder now can help.`
+          : p.days === 1
+            ? `*${p.name}'s payment of ${amount} is due tomorrow* (${date}).\nA quick reminder today makes it easier for them to pay on time.`
+            : `Heads-up: *${p.name} promised to pay you ${amount} by ${date}*, in 3 days.`;
+      await notifyOwner(
+        p.phone,
+        {
+          text,
+          options: [
+            { id: `REMIND ${p.name}`, title: `Remind ${p.name}`.slice(0, 20) },
+            { id: 'OWED', title: 'Who owes me' },
+          ],
+        },
+        { kind: 'promise', params: [p.name, amount, p.days === 0 ? 'today' : `by ${date}`], button: `REMIND ${p.name}` }
+      );
+      sent++;
+    } catch (err) {
+      console.error(`Promise nudge for customer ${p.customer_id} failed:`, err);
+    }
+  }
+  return sent;
+}
+
 /**
  * Card auto-renew, for sellers who switched it on: when Pro is about to end
  * (within 12 hours), charge the saved card for the same period. The charge
@@ -207,6 +263,7 @@ export function startSummaryScheduler(): NodeJS.Timeout[] {
     sendDueSummaries().catch((err) => console.error('Summary scheduler failed:', err));
     sendPlanReminders().catch((err) => console.error('Plan reminders failed:', err));
     renewPlans().catch((err) => console.error('Auto-renew failed:', err));
+    sendPromiseNudges().catch((err) => console.error('Promise nudges failed:', err));
     reviewCases().catch((err) => console.error('Refund case review failed:', err));
   };
   const prune = () => pruneProcessedMessages().catch((err) => console.error('Pruning processed messages failed:', err));
