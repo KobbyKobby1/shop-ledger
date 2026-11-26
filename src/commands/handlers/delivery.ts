@@ -2,7 +2,7 @@ import { db } from '../../db/pool';
 import { splitCommand, splitPipeArgs, parseAmount, formatGHS } from '../parser';
 import { CommandHandler } from '../types';
 
-const USAGE = `Couldn't read that. Format:\nDELIVERY | <customer> | <location> | <phone> | <amount>\ne.g. DELIVERY | Kwame | East Legon | 055XXXXXXX | GHS 40`;
+const USAGE = `I couldn't read that. Send it like this:\nDELIVERY | Kwame | East Legon | 0551234567 | 40\n(customer, place, their phone, delivery fee; only the customer is needed)`;
 
 /**
  * DELIVERY | <customer> | <location> | <phone> | <amount>   -> creates a pending delivery
@@ -14,7 +14,7 @@ export const handleDelivery: CommandHandler = async (business, rest, rawMessage,
   if (maybeDone === 'DONE') {
     const id = afterDone.trim().replace(/^#/, '');
     if (!/^\d+$/.test(id)) {
-      return `Couldn't read that. Format:\nDELIVERY DONE <id>\ne.g. DELIVERY DONE 12`;
+      return `Which delivery is done? Send its number, e.g. DELIVERY DONE 12`;
     }
 
     const { rows } = await db.query<{ customer_name: string }>(
@@ -24,14 +24,14 @@ export const handleDelivery: CommandHandler = async (business, rest, rawMessage,
        RETURNING customer_name`,
       [id, business.id]
     );
-    if (rows[0]) return `Delivery #${id} (${rows[0].customer_name}) marked as completed.`;
+    if (rows[0]) return `✅ Delivery #${id} for ${rows[0].customer_name} is marked as delivered.`;
 
     // Tapping "Mark delivered" twice shouldn't re-stamp the completion time.
     const { rows: existing } = await db.query(
       `SELECT 1 FROM deliveries WHERE id = $1 AND business_id = $2 AND voided_at IS NULL`,
       [id, business.id]
     );
-    return existing[0] ? `Delivery #${id} was already marked as completed.` : `No delivery found with ID ${id}.`;
+    return existing[0] ? `Delivery #${id} was already marked as delivered.` : `I couldn't find delivery #${id}.`;
   }
 
   const [customerName, location, phone, amountRaw] = splitPipeArgs(rest);
@@ -39,7 +39,7 @@ export const handleDelivery: CommandHandler = async (business, rest, rawMessage,
 
   const amount = amountRaw ? parseAmount(amountRaw) : null;
   if (amountRaw && amount === null) {
-    return `Couldn't read the amount "${amountRaw}".\n${USAGE}`;
+    return `I couldn't read the fee "${amountRaw}".\n\n${USAGE}`;
   }
 
   await ctx?.beforeSave?.();
@@ -56,16 +56,14 @@ export const handleDelivery: CommandHandler = async (business, rest, rawMessage,
     [business.id]
   );
 
+  const waiting = Number(pendingRows[0].count);
   const text = [
-    `Delivery #${rows[0].id} recorded`,
-    `Customer: ${customerName}`,
-    location ? `Location: ${location}` : null,
-    phone ? `Phone: ${phone}` : null,
-    amount !== null ? `Amount: ${formatGHS(amount)}` : null,
-    `Pending deliveries: ${pendingRows[0].count}`,
-    `(Tap "Mark delivered" or reply "DELIVERY DONE ${rows[0].id}" once it's delivered)`,
+    `✅ Delivery #${rows[0].id} saved for *${customerName}*`,
+    [location, phone, amount !== null ? formatGHS(amount) : null].filter(Boolean).join(' · ') || null,
+    '',
+    `${waiting === 1 ? '1 delivery is' : `${waiting} deliveries are`} waiting. Tap "Mark delivered" when this one is done.`,
   ]
-    .filter(Boolean)
+    .filter((l) => l !== null)
     .join('\n');
 
   return {

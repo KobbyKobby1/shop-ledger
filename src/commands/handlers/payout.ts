@@ -3,11 +3,11 @@ import { closestMatch, internationalPhone } from '../parser';
 import { paystackConfigured, resolveAccount, saveSubaccount, settlementOptions, SettlementOption } from '../../payments/paystack';
 import { CommandHandler, Reply } from '../types';
 
-const USAGE = `Tell me where to pay you for link sales, e.g.
-PAYOUT MTN 0551234567
-PAYOUT Telecel 0201234567
-PAYOUT AirtelTigo 0271234567
-PAYOUT GCB 1234567890 (bank name + account number)`;
+const USAGE = `Where should your customers' payments go? Send your MoMo number or bank account, e.g.
+• PAYOUT MTN 0551234567
+• PAYOUT Telecel 0201234567
+• PAYOUT AirtelTigo 0271234567
+• PAYOUT GCB 1234567890 (bank name and account number)`;
 
 // Everyday names for the MoMo networks, mapped to Paystack's codes.
 const MOMO: Record<string, string> = {
@@ -40,14 +40,14 @@ const mask = (n: string) => (n.length > 6 ? `${n.slice(0, 3)}•••${n.slice(
  * this account; only the service fee goes to the platform.
  */
 export const handlePayout: CommandHandler = async (business, rest) => {
-  if (!paystackConfigured()) return 'Payments aren’t set up yet (the Paystack key is missing).';
+  if (!paystackConfigured()) return "Online payments aren't switched on yet. Please try again later, or send SUPPORT.";
   const text = rest.trim();
 
   if (!text) {
     const { rows } = await db.query<{ payout_label: string | null }>('SELECT payout_label FROM businesses WHERE id = $1', [business.id]);
     return rows[0]?.payout_label
-      ? `Link sales are paid to: ${rows[0].payout_label}\nTo change it, send e.g. PAYOUT MTN 0551234567`
-      : `You haven’t set where to receive link payments yet.\n\n${USAGE}`;
+      ? `Your online payments go to *${rows[0].payout_label}*.\nTo change it, send e.g. PAYOUT MTN 0551234567`
+      : `You haven't told me where to send your online payments yet.\n\n${USAGE}`;
   }
 
   // The [Yes, pay me here] button: save it.
@@ -72,7 +72,7 @@ export const handlePayout: CommandHandler = async (business, rest) => {
     }
     const label = `${MOMO_NAMES[code] ?? provider.name} ${mask(number)}${accountName ? `, ${accountName}` : ''}`;
     await db.query('UPDATE businesses SET paystack_subaccount = $2, payout_label = $3 WHERE id = $1', [business.id, subaccount, label]);
-    return `✅ Done. Link payments now go straight to ${label}.\nSend LINK 2 jollof to make your first payment link.`;
+    return `✅ All set. Your online payments now go straight to *${label}*.\n\nTry it: send LINK 2 jollof to make your first payment link.`;
   }
 
   // "MTN 0551234567", "Absa Bank 0123456789012"
@@ -95,7 +95,7 @@ export const handlePayout: CommandHandler = async (business, rest) => {
     return `${MOMO_NAMES[provider.code] ?? provider.name} couldn’t find an account for ${number}. Please check the number and try again.`;
   }
   const reply: Reply = {
-    text: `${MOMO_NAMES[provider.code] ?? provider.name} says ${number} belongs to:\n*${accountName}*\n\nShould link payments be paid here?`,
+    text: `${MOMO_NAMES[provider.code] ?? provider.name} says ${number} belongs to *${accountName}*.\n\nShould your online payments go here?`,
     options: [{ id: `PAYOUT CONFIRM ${provider.code} ${number}`, title: 'Yes, pay me here' }],
   };
   return reply;

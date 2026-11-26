@@ -4,13 +4,13 @@ import { formatGHS, formatPrices, parseAmount, parsePriceList, splitSizeLabel } 
 import { MAX_SIZE_LABEL, resolveProduct } from '../names';
 import { CommandHandler, Reply } from '../types';
 
-const USAGE = `Couldn't read that. Formats:
-PRICE jollof 30 40 50 (set the prices)
-PRICE jollof small 30, medium 40, large 50 (named sizes)
-PRICE jollof large 55 (change one size)
-PRICE jollof 50 to 55 (change one price)
-PRICE ADD jollof 35 (add a price)
-PRICE REMOVE jollof 27.50 (or PRICE REMOVE jollof large)`;
+const USAGE = `I couldn't read that. Here's how prices work:
+• PRICE jollof 30 40 50 (set the prices)
+• PRICE jollof small 30, medium 40, large 50 (with size names)
+• PRICE jollof large 55 (change one size)
+• PRICE jollof 50 to 55 (change one price)
+• PRICE ADD jollof 35 (add a price)
+• PRICE REMOVE jollof large (remove one)`;
 
 /**
  * PRICE <product> <price> [<price>...]  -> sets the product's prices (replaces the list)
@@ -129,14 +129,14 @@ export const handlePrice: CommandHandler = async (business, rest, rawMessage) =>
 
 /** "<what happened>\njollof: small GHS 30 · ...\n<how to sell it>" */
 function withList(done: string, name: string, prices: { price: number; label: string | null }[]): string {
-  if (!prices.length) return `${done}\n${name} has no prices now. Set one with: PRICE ${name} 30`;
+  if (!prices.length) return `✅ ${done}\n${name} has no prices now. Set one with: PRICE ${name} 30`;
   const sized = prices.find((p) => p.label);
   const example = prices.length === 1
     ? `sold 3 ${name} (= ${formatGHS(prices[0].price * 3)})`
     : sized
       ? `sold 2 ${sized.label} ${name}`
       : `sold 2 ${name} (I'll ask which price)`;
-  return `${done}\n${name}: ${formatPrices(prices)}\nNow you can send: ${example}`;
+  return `✅ ${done}\n*${name}*: ${formatPrices(prices)}\n\nTo record a sale: ${example}`;
 }
 
 async function listAll(businessId: number): Promise<string> {
@@ -145,11 +145,11 @@ async function listAll(businessId: number): Promise<string> {
      WHERE p.business_id = $1 ORDER BY lower(p.name), pp.price`,
     [businessId]
   );
-  if (rows.length === 0) return 'No prices saved yet. e.g. PRICE jollof 30, or PRICE jollof small 30, medium 40, large 50';
+  if (rows.length === 0) return "You haven't saved any prices yet. Try:\nPRICE jollof 30\nor with sizes: PRICE jollof small 30, medium 40, large 50";
   const byProduct = new Map<string, { price: number; label: string | null }[]>();
   for (const r of rows) {
     if (!byProduct.has(r.name)) byProduct.set(r.name, []);
     byProduct.get(r.name)!.push({ price: parseFloat(r.price), label: r.label });
   }
-  return ['Your prices:', ...[...byProduct].map(([name, prices]) => `${name}: ${formatPrices(prices)}`)].join('\n');
+  return ['*Your prices*', ...[...byProduct].map(([name, prices]) => `• ${name}: ${formatPrices(prices)}`), '', 'To change one, e.g. PRICE jollof large 55'].join('\n');
 }

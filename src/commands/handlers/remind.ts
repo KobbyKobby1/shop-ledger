@@ -23,7 +23,7 @@ export const handleRemind: CommandHandler = async (business, rest, rawMessage) =
 
   if (!text) {
     const debtors = await listDebtors(business.id);
-    if (debtors.length === 0) return 'Nobody owes you anything right now.';
+    if (debtors.length === 0) return 'Good news: nobody owes you anything right now.';
     const total = debtors.reduce((sum, d) => sum + d.balance, 0);
     const reply: Reply = {
       text: `${debtors.length} ${debtors.length === 1 ? 'customer owes' : 'customers owe'} you ${formatGHS(total)}. Who should I remind?`,
@@ -41,12 +41,12 @@ export const handleRemind: CommandHandler = async (business, rest, rawMessage) =
   const m = text.match(/^(.*?\S)\s+(\+?\d[\d\s\-]*)$/);
   const name = m ? m[1] : text;
   const typedPhone = m ? internationalPhone(m[2]) : null;
-  if (m && !typedPhone) return `"${m[2].trim()}" doesn't look like a phone number. e.g. REMIND ${name} 0551234567`;
+  if (m && !typedPhone) return `"${m[2].trim()}" doesn't look like a phone number. Try e.g. REMIND ${name} 0551234567`;
 
   const resolved = await resolveCustomer(business.id, name, rawMessage, false);
   if ('reply' in resolved) return resolved.reply;
   const { customer } = resolved;
-  if (!customer) return `No customer named "${name}". Send OWED to see who owes you.`;
+  if (!customer) return `I don't have a customer called "${name}". Send OWED to see who owes you.`;
 
   const balance = await getBalance(business.id, customer.id);
   if (balance <= 0) return `${customer.name} doesn't owe you anything right now.`;
@@ -54,7 +54,7 @@ export const handleRemind: CommandHandler = async (business, rest, rawMessage) =
   if (typedPhone) await db.query('UPDATE customers SET phone = $2 WHERE id = $1', [customer.id, typedPhone]);
   const phone = typedPhone ?? (customer.phone ? internationalPhone(customer.phone) : null);
   if (!phone) {
-    return `I don't have ${customer.name}'s number yet. Send it with the reminder:\nREMIND ${customer.name} 0551234567\n(I'll remember it next time.)`;
+    return `I don't have ${customer.name}'s number yet. Send it with the reminder, e.g.\nREMIND ${customer.name} 0551234567\n\nI'll remember it for next time.`;
   }
 
   // Their most recent credit purchase, so the reminder says what it was for.
@@ -82,10 +82,11 @@ export const handleRemind: CommandHandler = async (business, rest, rawMessage) =
       : `Please let us know when you can pay. Thank you!`);
 
   return [
-    `Reminder for ${customer.name} (owes ${formatGHS(balance)}). Tap the link to open WhatsApp and send it:`,
+    `*Reminder for ${customer.name}* (owes you ${formatGHS(balance)})`,
+    'Tap the link to open WhatsApp with the message ready to send:',
     whatsappLink(phone, message),
     '',
-    `It says: "${message}"`,
+    `The message: _${message}_`,
     '',
     payLink
       ? 'When they pay through the link, it records itself.'
