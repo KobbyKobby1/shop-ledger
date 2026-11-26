@@ -103,7 +103,7 @@ ${iconTags()}
   <nav class="toc" aria-label="Contents"><strong>CONTENTS</strong><ol>${toc}</ol></nav>
   ${body}
 </main>
-<footer><div><span>© ${new Date().getFullYear()} ${escapeHtml(contact().name)}</span><a href="/">Home</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a></div></footer>
+<footer><div><span>© ${new Date().getFullYear()} ${escapeHtml(contact().name)}</span><a href="/">Home</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/data-deletion">Delete your data</a></div></footer>
 </body></html>`;
 }
 
@@ -186,6 +186,37 @@ export function privacyPage(): string {
         `<p>If we change this policy, we will update the date at the top. If a change matters to how your information is used, we will tell shop owners on WhatsApp before it takes effect.</p>`,
       ],
       ['Contact us', `<p>Questions or requests about your information: ${contactLine()}.</p>`],
+    ]
+  );
+}
+
+/** The data-deletion instructions URL Meta asks for when an app is published. */
+export function dataDeletionPage(): string {
+  return layout(
+    'Deleting your data',
+    'How to delete your Shop Ledger account and the records in it, or ask us to do it for you. See our <a href="/privacy">Privacy Policy</a> for everything we keep and why.',
+    [
+      [
+        'Delete it yourself, in the chat',
+        `<ol>
+          <li>Open your Shop Ledger chat on WhatsApp.</li>
+          <li>Send <strong>DELETE ACCOUNT</strong>.</li>
+          <li>Tap the button to confirm.</li>
+        </ol>
+        <p>Your shop and all its records are deleted straight away: sales, expenses, stock, customers, debts, schedules and payment links. This can't be undone, so send <strong>EXPORT ALL</strong> first if you want a copy of your records.</p>`,
+      ],
+      [
+        'Ask us to do it',
+        `<p>If you can't use the chat (for example you lost the phone), ${contactLine()} from the number on the account, or tell us the shop name and that number. We confirm it's you, delete the account within 30 days, and tell you when it's done.</p>`,
+      ],
+      [
+        'If you are a shop\'s customer',
+        `<p>Your name and number in a shop's records belong to that shop. Ask the shop to remove them, or contact us and we will pass your request on and help.</p>`,
+      ],
+      [
+        'What stays',
+        `<p>Payments already made stay in Paystack's own records, which the law requires them to keep.</p>`,
+      ],
     ]
   );
 }

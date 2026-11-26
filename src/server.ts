@@ -8,7 +8,7 @@ import { shopRouter } from './payments/shop';
 import { postLimiter } from './payments/limit';
 import { landingPage } from './web/landing';
 import { plansPage, checkPage } from './web/plans';
-import { privacyPage, termsPage } from './web/legal';
+import { dataDeletionPage, privacyPage, termsPage } from './web/legal';
 import { devChatRouter } from './web/devchat';
 import { shopFixturesRouter } from './web/shop-fixtures';
 import { securityHeaders } from './web/headers';
@@ -57,6 +57,7 @@ app.use(shopRouter);
 app.get('/', (_req, res) => res.send(landingPage()));
 app.get('/privacy', (_req, res) => res.send(privacyPage()));
 app.get('/terms', (_req, res) => res.send(termsPage()));
+app.get('/data-deletion', (_req, res) => res.send(dataDeletionPage()));
 app.get('/plans', (_req, res) => res.send(plansPage()));
 app.get('/check', (_req, res) => res.send(checkPage()));
 
