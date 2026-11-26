@@ -110,6 +110,8 @@ ${head}
   form h2 { font-size: 1rem; margin: 0 0 0.25rem; }
   form .why { margin: 0 0 1rem; color: var(--ink-soft); font-size: 0.9375rem; }
   label { display: block; font-size: 0.9375rem; font-weight: 600; margin: 0.875rem 0 0.375rem; }
+  label.check { display: flex; gap: 0.625rem; align-items: flex-start; font-weight: 400; font-size: 0.875rem; line-height: 1.45; color: var(--ink-soft); margin-top: 1rem; }
+  label.check input { width: 1.125rem; height: 1.125rem; margin: 0.15rem 0 0; flex: none; accent-color: var(--accent, #059669); }
   label .opt { font-weight: 400; color: var(--ink-soft); }
   input {
     width: 100%; padding: 0.75rem 0.875rem; font: inherit; color: var(--ink);
@@ -234,6 +236,8 @@ export function payPage(p: {
   phone?: string;
   email?: string;
   error?: string;
+  /** Paying for Pro: offer to save the card for auto-renew (unticked by default). */
+  saveCard?: { checked: boolean };
 }): string {
   const v = (s?: string) => escapeHtml(s ?? '');
   const total = p.bill.subtotal + p.bill.fee;
@@ -250,6 +254,7 @@ export function payPage(p: {
     <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="055 123 4567" value="${v(p.phone)}">
     <label for="email">Email <span class="opt">(optional)</span></label>
     <input id="email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="120" value="${v(p.email)}">
+    ${p.saveCard ? `<label class="check"><input type="checkbox" name="save_card"${p.saveCard.checked ? ' checked' : ''}> If I pay by card, save it so Pro can renew automatically. It's only charged if auto-renew is switched on, and it can be switched off any time.</label>` : ''}
     ${p.error ? `<p class="error" role="alert">${v(p.error)}</p>` : ''}
     <button type="submit">Pay ${money(total)}</button>
   </form>

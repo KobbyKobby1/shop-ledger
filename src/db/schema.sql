@@ -248,6 +248,9 @@ ALTER TABLE businesses ADD COLUMN IF NOT EXISTS plan_reminded_for DATE;
 -- Pro is paid by the week, month or 3 months (plan_period on the payment link;
 -- older links are a month). After the trial, unpaid sellers are on Free.
 ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS plan_period TEXT CHECK (plan_period IN ('week', 'month', 'quarter'));
+-- The person paying for Pro ticked "save this card for auto-renew" on the checkout
+-- page: only then is their card kept (the payer may not be the seller).
+ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS save_card BOOLEAN NOT NULL DEFAULT false;
 -- Card auto-renew, only ever switched on by the seller (AUTORENEW ON). The
 -- reusable card authorization comes from their last card payment for Pro;
 -- renew_tried_for stops a period end being charged twice.

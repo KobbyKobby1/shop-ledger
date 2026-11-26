@@ -1,4 +1,4 @@
-import { listPrice } from '../billing/plan';
+import { listPrice, periodPrice } from '../billing/plan';
 import { escapeHtml, iconTags, previewTags, publicUrl } from '../payments/pages';
 import { internationalPhone } from '../commands/parser';
 
@@ -79,7 +79,7 @@ const FAQ: [string, string][] = [
   ['Do I need to install anything?', "No. Shop Ledger works entirely inside the WhatsApp you already have. If you can send a chat message, you're ready."],
   ['Who can see my records?', 'Only you, from your own WhatsApp number. Customers only see the payment page for what they are buying. We never sell or share your records.'],
   ['Where does customer money go?', 'Payments go through Paystack straight into your MTN MoMo, Telecel Cash, AT Money or bank account. Shop Ledger never holds your money.'],
-  ['What if I stop paying?', "You're never locked out of your records. Pause and you keep read and export access to all your sales, debts, statements and receipts."],
+  ['What if I stop paying for Pro?', "You move to the Free plan and keep going: recording sales, expenses and debts, reports, reminders and Excel export stay free for good. You're never locked out of your records."],
   ['I made a mistake — can I fix it?', 'Yes. Tap Undo under any record or reply <code>UNDO</code>, or send <code>EDIT</code> with the right details. Change a price any time with <code>PRICE</code>.'],
 ];
 
@@ -513,23 +513,28 @@ ${iconTags()}
 <section id="pricing" class="sec" style="background:#fff"><div class="wrap sec-inner">
   <div class="center-head">
     <span class="eyebrow display">HONEST &amp; SIMPLE</span>
-    <h2 class="display text-balance">One price. No surprises.</h2>
-    <p class="pretty">No commission on your cash sales. Stop whenever you like.</p>
+    <h2 class="display text-balance">Free to start. Pro when it pays for itself.</h2>
+    <p class="pretty">Recording, reports and debts are free for good. Pro adds the tools that bring money in. No commission on your cash sales.</p>
   </div>
   <div class="price-row">
     <div class="plan ledger-dark">
-      <div class="plan-top"><span class="badge">FOUNDING SELLERS</span>${price !== null ? `<span class="locked">${svg(ICON.lock, 16)}Price kept for 1 year</span>` : ''}</div>
+      <div class="plan-top"><span class="badge">SHOP LEDGER PRO</span>${price !== null ? `<span class="locked">${svg(ICON.lock, 16)}Founding price kept for 1 year</span>` : ''}</div>
       <div><div class="amount"><b class="display">${priceText}</b><span>${price !== null ? '/ month' : 'while we launch'}</span></div>
-        ${price !== null ? '<div class="trial">14 days free. No card needed to start.</div>' : ''}</div>
+        ${price !== null ? `<div class="trial">or GH₵ ${periodPrice(price, 'week')} a week · GH₵ ${periodPrice(price, 'quarter')} for 3 months. 14 days free, no card needed.</div>` : ''}</div>
       <ul>
-        <li>${svg(ICON.check, 22)}All bookkeeping features &amp; unlimited records</li>
-        <li>${svg(ICON.check, 22)}Debt tracking &amp; one-tap WhatsApp payment reminders</li>
-        <li>${svg(ICON.check, 22)}Payment links and your own shop page</li>
-        <li>${svg(ICON.check, 22)}Keep full read &amp; export access even if you pause</li>
+        <li>${svg(ICON.check, 22)}Payment links: MoMo or card, confirmed for you, so no fake screenshots</li>
+        <li>${svg(ICON.check, 22)}Debt reminders with a pay link that records itself</li>
+        <li>${svg(ICON.check, 22)}Your own shop page for WhatsApp &amp; Instagram orders</li>
+        <li>${svg(ICON.check, 22)}PDF statements ready for a bank or loan officer</li>
+        <li>${svg(ICON.check, 22)}Automatic daily, weekly and monthly reports</li>
       </ul>
-      ${cta(price !== null ? 'Start 14-day free trial' : 'Start free on WhatsApp', 'btn-green btn-plan', svg(ICON.chat))}
+      ${cta(price !== null ? 'Start 14 days of Pro free' : 'Start free on WhatsApp', 'btn-green btn-plan', svg(ICON.chat))}
+      <a class="compare" href="/plans">Compare Free and Pro</a>
     </div>
     <div class="side-cards">
+      <div class="card lift"><span class="t"><span class="tile tile-green lift-icon">${svg(ICON.check, 22, ' stroke-width="1.9"')}</span><h3 class="display">Free, for good</h3></span>
+        <p class="pretty">Record sales, expenses and debts, see your reports, send reminders and receipts, and export everything to Excel. Your records are always yours.</p>
+        <span class="tag">No card. No time limit.</span></div>
       <div class="card lift"><span class="t"><span class="tile tile-green lift-icon">${svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>', 22, ' stroke-width="1.9"')}</span><h3 class="display">When customers pay online</h3></span>
         <p class="pretty">You get 100% of your price in your MoMo or bank account. A ${fee}% service fee is paid by the buyer, shown before they pay.</p>
         <span class="tag">Cash and your own MoMo entries cost nothing extra</span></div>

@@ -151,7 +151,7 @@ paymentsRouter.get('/p/:code', safe(async (req, res) => {
   const subscription = link.kind === 'subscription';
   const name = subscription ? link.business_name : (link.customer_name ?? link.payer_name ?? undefined);
   const phone = subscription ? link.owner_phone : (link.customer_phone ?? (link.kind === 'cart' ? link.payer_phone : null));
-  res.send(payPage({ action: `/p/${link.code}`, bill: await billFor(link), name, phone: phone ? `+${phone}` : undefined, email: link.payer_email ?? undefined }));
+  res.send(payPage({ action: `/p/${link.code}`, bill: await billFor(link), name, phone: phone ? `+${phone}` : undefined, email: link.payer_email ?? undefined, saveCard: subscription ? { checked: false } : undefined }));
 }));
 
 /** The form: check the details, then send the customer to Paystack's checkout. */
@@ -162,8 +162,9 @@ paymentsRouter.post('/p/:code', safe(async (req, res) => {
 
   const payer = readPayer(req.body);
   const bill = await billFor(link);
+  const saveCard = link.kind === 'subscription' && req.body?.save_card === 'on';
   const again = (error: string) =>
-    res.status(400).send(payPage({ action: `/p/${link.code}`, bill, name: payer.name, phone: payer.phoneTyped, email: payer.emailTyped, error }));
+    res.status(400).send(payPage({ action: `/p/${link.code}`, bill, name: payer.name, phone: payer.phoneTyped, email: payer.emailTyped, error, saveCard: link.kind === 'subscription' ? { checked: saveCard } : undefined }));
   if (payer.error) return again(payer.error);
   // Vendors' money goes straight to their own account, so they must have set one.
   if (!paystackConfigured() || (link.kind !== 'subscription' && !link.subaccount)) {
@@ -172,6 +173,9 @@ paymentsRouter.post('/p/:code', safe(async (req, res) => {
   if (link.kind !== 'subscription' && link.payments_paused) {
     return again(`${link.business_name} isn’t taking online payments right now. Please pay them directly.`);
   }
+
+  // The payer's own choice, from this checkout; unticking on a later checkout clears it.
+  if (link.kind === 'subscription') await db.query('UPDATE payment_links SET save_card = $2 WHERE id = $1', [link.id, saveCard]);
 
   try {
     res.redirect(303, await beginCheckout(link, { name: payer.name, phone: payer.phone!, email: payer.email }));

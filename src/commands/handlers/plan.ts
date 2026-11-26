@@ -86,18 +86,31 @@ export const handleAutorenew: CommandHandler = async (business, rest) => {
     await db.query('UPDATE businesses SET autorenew = false WHERE id = $1', [business.id]);
     return "Auto-renew is off. Nothing will be charged; I'll remind you before Pro ends so you can pay by MoMo or card.";
   }
-  if (want !== 'ON') {
+  if (want !== 'ON' && want !== 'CONFIRM') {
     return business.autorenew
       ? `Auto-renew is on (${business.renew_card ?? 'your card'}). Send AUTORENEW OFF to stop it.`
-      : 'Auto-renew is off. To switch it on, pay for Pro once by card, then send AUTORENEW ON.';
+      : 'Auto-renew is off. To switch it on, pay for Pro by card and tick "save it so Pro can renew automatically", then send AUTORENEW ON.';
   }
   if (!business.renew_auth) {
-    return 'Auto-renew works with a card. Pay for Pro once by card (send PLAN), then tap "Renew automatically".';
+    return 'Auto-renew works with a saved card. Pay for Pro by card (send PLAN) and tick "save it so Pro can renew automatically" on the payment page.';
   }
-  await db.query('UPDATE businesses SET autorenew = true WHERE id = $1', [business.id]);
   const monthly = priceFor(business)!;
   const period = business.renew_period ?? 'month';
-  return `✅ Auto-renew is on. When Pro ends I'll charge ${formatGHS(periodPrice(monthly, period))} for ${PERIOD_NAME[period]} to your ${business.renew_card ?? 'card'} and tell you here. Send AUTORENEW OFF any time to stop it.`;
+  const charge = `${formatGHS(periodPrice(monthly, period))} for ${PERIOD_NAME[period]}`;
+  // Whoever paid may not be the seller: show exactly which card and email will be charged first.
+  if (want === 'ON') {
+    const { rows } = await db.query<{ renew_email: string | null }>('SELECT renew_email FROM businesses WHERE id = $1', [business.id]);
+    const email = (rows[0]?.renew_email ?? '').replace(/^(.)[^@]*(@.*)$/, '$1•••$2');
+    return {
+      text: `Auto-renew would charge *${business.renew_card ?? 'the saved card'}*${email ? ` (${email})` : ''} ${charge} each time Pro ends.\n\nOnly switch it on if this is your own card.`,
+      options: [
+        { id: 'AUTORENEW CONFIRM', title: "Yes, it's my card" },
+        { id: 'AUTORENEW OFF', title: 'No, leave it off' },
+      ],
+    };
+  }
+  await db.query('UPDATE businesses SET autorenew = true WHERE id = $1', [business.id]);
+  return `✅ Auto-renew is on. When Pro ends I'll charge ${charge} to your ${business.renew_card ?? 'card'} and tell you here. Send AUTORENEW OFF any time to stop it.`;
 };
 
 /**
