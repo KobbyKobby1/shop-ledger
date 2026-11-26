@@ -325,10 +325,22 @@ Both payments are confirmed by Paystack, so nothing needs reporting or proving.
   back and changes their details (a new checkout), then approves the first
   MoMo prompt, that payment is still found through the link code inside its
   reference and recorded. If both checkouts end up paid, only one sale is
-  recorded; the seller is asked on WhatsApp to send their share back to the
-  customer by MoMo (it reached their account), and the server log tells you
-  to refund the service fee from your Paystack dashboard. Sellers never
-  need a Paystack account: `PAYOUT` creates a subaccount under yours.
+  recorded and a refund case opens (see "Double payments and refund cases").
+  Sellers never need a Paystack account: `PAYOUT` creates a subaccount under
+  yours.
+- **Payments that don't match:** if Paystack confirms a payment that matches
+  no link, or not the link's amount, nothing is recorded and staff
+  (`STAFF_WHATSAPP`) get a WhatsApp alert with the amount and reference, once.
+- **WhatsApp retries:** a message that fails for a reason that may pass (Meta
+  down, a timeout, a 429 or 5xx) is saved and retried after 1, 5, 15, 60, 180
+  and 360 minutes, then given up and logged. Rejections that won't change
+  (other 4xx, e.g. outside the 24h window) aren't retried.
+- **Per-phone limit:** at most 30 messages a minute and 300 an hour per
+  number. The first one over gets a polite notice that it wasn't recorded;
+  the rest of that window is skipped without replies.
+- **Online order cap:** one shop order or `LINK` can be up to
+  `MAX_ONLINE_ORDER_GHS` (default GHS 20,000); product names up to 80
+  characters and size names up to 40.
 - **Time limits:** calls to Paystack and WhatsApp give up after 15 seconds
   (30 for file uploads) instead of keeping anyone waiting.
 - **The chat simulator only runs locally:** `DEV_CHAT=on` is ignored when
@@ -552,7 +564,8 @@ Any Node host works (Render, Railway, Fly.io):
 
 ### Automatic checks
 
-`npm test` (no database needed) and `npx tsc --noEmit`. Run both before every commit.
+`npm test` (no database needed) and `npx tsc --noEmit`. Run both before every commit;
+GitHub runs them too on every push (`.github/workflows/test.yml`).
 
 ### The chat simulator: every command, no WhatsApp needed
 
@@ -576,9 +589,10 @@ Work down it once per release; each line is what to send and what should happen.
 
 | Area | Send / do | Expect |
 |---|---|---|
-| Sign-up | `hi`, then `sold 2 jollof`, then `Mama Akos Kitchen` | asks the name, refuses the command as a name, then welcome + trial + 3 buttons |
+| Sign-up | `hi`, then `sold 2 jollof`, then `Mama Akos Kitchen` | asks the name, refuses the command as a name, then welcome (14 days of Pro, evening report at 8pm) + 3 buttons |
+| Greeting and typos | `hi`, `esport` | a greeting with the menu; "Did you mean EXPORT?" with a Yes button |
 | Prices | `PRICE jollof small 30, medium 40, large 50`, `PRICE kelewele 10` | prices listed with an example |
-| Stock | `STOCK ADD 20 jollof` | 20 in stock |
+| Stock | `STOCK ADD 20 jollof` | 20 in stock (counting starts fresh: earlier uncounted sales don't eat into it) |
 | Sale | `sold 2 large jollof to Ama for 100 momo` | Sale #, stock 18, [Undo] [Receipt] [Today's report] |
 | Sale, no separators, new names | `sold 3 kelewele to Kwame credit` | Kwame now owes |
 | Size question | `sold 2 jollof` | a button per size |
@@ -586,19 +600,24 @@ Work down it once per release; each line is what to send and what should happen.
 | Receipt | tap **Receipt** | one-page PDF |
 | Expense / bill | `e 80 gas`, `OWE Mama Ngozi 500 \| flour`, `PAID TO Mama Ngozi 200`, `OWING` | totals add up |
 | Debts | `PAID Kwame 10`, `OWED`, `PROMISE Kwame friday`, `REMIND Kwame 0551234567` | oldest first with age; reminder mentions the promise and a pay link |
-| Mistakes | `UNDO`, `EDIT 95 \| gas` | record gone from reports and stock back; `EXPORT ALL` still lists it as undone |
+| Mistakes | `UNDO`, pick **Sales**, tap one, **Change it** / **Remove it** | the list of your latest records; Change shows the record as typed; removed records leave reports and stock goes back; `EXPORT ALL` still lists them as undone |
 | Deliveries | `DELIVERY \| Esi \| Osu \| 0241234567 \| 40`, tap **Mark delivered** | pending count changes |
 | Cash check | `CLOSE`, then `CLOSE 500` | should-have vs counted, short/over |
-| Exceptions | **Age records 15 days**, then `X` and `REPORT` | NEEDS ATTENTION at the top |
-| Reports | `REPORT MENU`, `REPORT LAST MONTH`, `STATEMENT`, `EXPORT`, `EXPORT ALL` | text report, PDF statement, Excel workbook |
-| Auto summaries | `SUMMARY DAILY ON 9pm`, `SUMMARY` | listed as on |
+| Exceptions | **Age records 15 days**, then `X` and `REPORT` | "Needs your attention" at the top |
+| Promise reminders | `PROMISE Kwame tomorrow` (or set a date 3 days ahead) | a nudge at 09:00 with [Remind Kwame]; none once Kwame has paid |
+| Reports | `REPORT`, `REPORT LAST MONTH`, `STATEMENT`, `EXPORT`, `EXPORT ALL` | aligned money table and who owes you (names, phones); PDF statement with figure boxes; Excel workbook with Summary, Transactions and Who owes you sheets |
+| Twi names | a customer or product with ɛ or ɔ, then `RECEIPT` / `STATEMENT` | the letters print correctly in the PDFs |
+| Auto summaries | `SUMMARY`, `SUMMARY DAILY ON 9pm`, `SUMMARY OFF` | the 8pm daily report is on for a new shop; OFF works on every plan |
 | Payout | `PAYOUT MTN 0551234567` (Paystack test mode accepts test numbers) | name check, [Yes, pay me here] |
 | Payment link | `LINK 2 large jollof`, open the link, pay with Paystack's test MoMo or card (4084 0840 8408 4081, CVV 408, any future date, PIN 0000, OTP 123456) | slip with fee; after paying: PAID receipt page, "✅ … paid" in the simulator with [Send receipt], sale + stock recorded |
 | Debt link | the link inside `REMIND Kwame` | paying it clears Kwame in `OWED` |
-| Shop page | `SHOP`, open it, pick items, add a delivery note, pay | "🛒 New order!" with the note; one sale per item |
-| Plan | `PLAN`, **End trial**, `sold 1 kelewele`, `REPORT`, `SUBSCRIBE`, pay the link | blocked write, reads still work, "paid until" after paying |
+| Shop page | `SHOP`, open it, pick items, add a delivery note, pay | menu grouped by product, "Your order" fills in live; "New order!" with the note; one sale per item |
+| Shop page, worst case | `/dev/shop` and the switch at the bottom (Demo / Worst case / Empty / One / 40 items), on a phone and with large text | nothing scrolls sideways, prices never split, the quantity buttons drop under long names |
+| Plan | `PLAN`, **End trial**, `sold 1 kelewele`, `LINK 2 jollof`, `EXPORT`, `SUBSCRIBE WEEK`, pay the link by card with "save it" ticked, `AUTORENEW ON` | recording and EXPORT still work on Free; LINK asks for Pro; after paying, Pro until next week and an offer to auto-renew; AUTORENEW ON shows the card and asks to confirm |
+| Trial end | a shop whose trial ends in 3 days (set `trial_ends_at`), after 10:00 | their own numbers with [Keep Pro] [Stay on Free] |
 | Templates | **Silent 2 days**, then pay another link | the alert shows as `(template payment_received)` if `WHATSAPP_PAYMENT_TEMPLATE` is set, plain text if not |
-| Web pages | `/`, `/s/<shop>`, `/p/<code>` on a phone (same Wi-Fi: `http://<your PC's IP>:3000`) and in dark mode | readable, buttons reachable, nothing cut off |
+| Web pages | `/`, `/plans`, `/check`, `/s/<shop>`, `/p/<code>` on a phone (same Wi-Fi: `http://<your PC's IP>:3000`) and in dark mode | readable, buttons reachable, nothing cut off; no tap flash or stuck hover; the quiz result names your trade |
+| Limits | send 31 messages within a minute from one number; a shop order over GHS 20,000 | one "faster than I can keep up" notice, the rest skipped; the order is refused with a clear message |
 
 Paystack's webhook can't reach `localhost`, but you don't need it to test: the
 payment is confirmed when the browser comes back from Paystack. To test the
