@@ -33,5 +33,8 @@ export async function createBusiness(phone: string, name: string): Promise<Busin
      RETURNING *`,
     [phone, name]
   );
+  // The evening report starts on (8pm, SUMMARY OFF stops it): a daily look at
+  // the shop's numbers is the habit that makes the records worth keeping.
+  await db.query(`INSERT INTO summary_schedules (business_id, period) VALUES ($1, 'DAY') ON CONFLICT DO NOTHING`, [rows[0].id]);
   return rows[0];
 }

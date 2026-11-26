@@ -249,7 +249,7 @@ async function welcome(phone: string, name: string): Promise<Reply> {
       "Record your first sale the way you'd tell a friend:",
       'sold 2 jollof to Ama for 60 momo',
       '',
-      "I'll remember the price and the customer, and keep track of who owes you. To take MoMo payments straight to your account, tap Get paid by MoMo.",
+      "I'll remember the price and the customer, and keep track of who owes you. Every evening at 8pm I'll send you the day's report (SUMMARY OFF stops it). To take MoMo payments straight to your account, tap Get paid by MoMo.",
     ].join('\n'),
     options: [
       { id: 'SALE', title: 'Record a sale' },
@@ -344,7 +344,8 @@ export async function handleIncomingMessage(from: string, text: string): Promise
   }
 
   // On Free: recording and reports carry on; the Pro features ask to upgrade.
-  if (PRO_COMMANDS.has(command) && !hasPro(business)) {
+  // Switching a Pro feature off never asks for an upgrade (SUMMARY OFF on Free).
+  if (PRO_COMMANDS.has(command) && !hasPro(business) && !/\boff\b/i.test(rest)) {
     return {
       text: `*${PRO_WHAT[command]}* is part of Shop Ledger Pro.\n\nYou're on the Free plan, so recording sales, expenses and debts, reports, reminders and EXPORT all still work. Pro starts at ${formatGHS(periodPrice(priceFor(business)!, 'week'))} a week.`,
       options: [{ id: 'PLAN', title: 'See Pro plans' }],
