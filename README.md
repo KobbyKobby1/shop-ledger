@@ -49,6 +49,7 @@ Bot replies:  Sale #231 recorded
 | Where link payments go | `PAYOUT <network or bank> <number>` | `PAYOUT MTN 0551234567` |
 | Your shop page | `SHOP` | `SHOP` |
 | Tell customers what's new | `NEW <what's new>` (then tap Send) | `NEW black sneakers, sizes 40 to 45` |
+| Add a product photo | Send a photo with the product name as the caption; `PHOTO REMOVE <product>` | (photo captioned `Sneakers`) |
 | Your plan / pay for it | `PLAN`, `SUBSCRIBE WEEK`/`MONTH`/`QUARTER` (or `RENEW`), `AUTORENEW ON`/`OFF` | `PLAN` |
 | Bought on credit (you owe a supplier) | `OWE <supplier> <amount> \| <what for>` | `OWE Mama Ngozi 500 \| shea butter` |
 | Paid a supplier | `PAID TO <supplier> <amount>` | `PAID TO Mama Ngozi 200` |
