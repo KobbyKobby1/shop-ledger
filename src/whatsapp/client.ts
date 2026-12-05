@@ -84,10 +84,12 @@ export function isLocalSetup(env: NodeJS.ProcessEnv = process.env): boolean {
     return false;
   }
 }
-export const devOutbox: { id: number; to: string; reply: Reply }[] = [];
+export const devOutbox: { id: number; to: string; reply: Reply; image?: { data: Buffer; mimeType: string } }[] = [];
 let devSeq = 0;
 function toDevOutbox(to: string, reply: Reply) {
-  devOutbox.push({ id: ++devSeq, to, reply });
+  const { forward, ...rest } = reply;
+  devOutbox.push({ id: ++devSeq, to, reply: rest });
+  if (forward) devOutbox.push({ id: ++devSeq, to, reply: { text: forward.text }, image: forward.image });
   if (devOutbox.length > 200) devOutbox.shift();
 }
 
@@ -218,6 +220,14 @@ export async function sendWhatsAppMessage(to: string, reply: string | Reply): Pr
       id !== null &&
       (await post(to, { type: 'document', document: { id, filename: r.document.filename, caption: r.document.caption } }));
     if (!sent) await post(to, { type: 'text', text: { body: "Sorry, the PDF couldn't be sent. Please try again in a minute." } });
+  }
+  if (r.forward) {
+    const f = r.forward;
+    const id = f.image ? await uploadMedia(f.image.data, f.image.mimeType === 'image/png' ? 'photo.png' : 'photo.jpg', f.image.mimeType) : null;
+    // Without the photo the words still go: they carry the shop link.
+    if (!(id && (await post(to, { type: 'image', image: { id, caption: f.text.slice(0, 1024) } })))) {
+      await post(to, { type: 'text', text: { body: f.text } });
+    }
   }
 }
 

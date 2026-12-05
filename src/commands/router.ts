@@ -24,6 +24,7 @@ import { handlePlan, handleSubscribe, handleAutorenew } from './handlers/plan';
 import { handleShop } from './handlers/shop';
 import { handleNewStock } from './handlers/newstock';
 import { handlePhoto } from './handlers/photo';
+import { handlePost } from './handlers/post';
 import { shopsFollowedBy, unsubscribe } from '../db/alerts';
 import { handleDelete } from './handlers/delete';
 import { handleSupport } from './handlers/support';
@@ -65,6 +66,7 @@ const HANDLERS: Record<string, CommandHandler> = {
   SHOP: handleShop,
   NEW: handleNewStock,
   PHOTO: handlePhoto,
+  POST: handlePost,
   DELETE: handleDelete,
   SUPPORT: handleSupport,
   CASE: handleCase,
@@ -171,6 +173,8 @@ const ALIASES: Record<string, string> = {
   PHOTOS: 'PHOTO',
   PICTURE: 'PHOTO',
   ANNOUNCE: 'NEW',
+  CAPTION: 'POST',
+  STATUS: 'POST',
   STATEMENTS: 'STATEMENT',
   CSV: 'EXPORT',
   RECEIPTS: 'RECEIPT',
@@ -211,6 +215,7 @@ PRICE jollof 30 40 50 · STOCK ADD 20 jollof
 PAYOUT MTN 0551234567, then LINK 2 jollof · SHOP (your shop page)
 NEW black sneakers (tell customers who asked for your news)
 Send a photo with a product's name as the caption to show it on your shop page
+POST (a ready post for your status) · POST sneakers
 
 *Reports*
 REPORT · REPORT MONTH · STATEMENT 1/9 - 30/9 · EXPORT · RECEIPT 231

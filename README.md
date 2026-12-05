@@ -50,6 +50,7 @@ Bot replies:  Sale #231 recorded
 | Your shop page | `SHOP` | `SHOP` |
 | Tell customers what's new | `NEW <what's new>` (then tap Send) | `NEW black sneakers, sizes 40 to 45` |
 | Add a product photo | Send a photo with the product name as the caption; `PHOTO REMOVE <product>` | (photo captioned `Sneakers`) |
+| A ready post for your status | `POST`, or `POST <product>` (then forward it) | `POST sneakers` |
 | Your plan / pay for it | `PLAN`, `SUBSCRIBE WEEK`/`MONTH`/`QUARTER` (or `RENEW`), `AUTORENEW ON`/`OFF` | `PLAN` |
 | Bought on credit (you owe a supplier) | `OWE <supplier> <amount> \| <what for>` | `OWE Mama Ngozi 500 \| shea butter` |
 | Paid a supplier | `PAID TO <supplier> <amount>` | `PAID TO Mama Ngozi 200` |
@@ -196,6 +197,10 @@ needs `PAYOUT` set first, and closes while the owner's plan has lapsed.
 ### Product photos
 
 Send a photo on WhatsApp with the product's name as the caption (for example `Sneakers`) and it shows on the shop page beside that product. A new photo replaces the old one; `PHOTO REMOVE Sneakers` takes it off. Photos are stored in Postgres (`product_photos`, 2 MB max, JPEG/PNG/WebP) and served from `/img/<product id>`. The first product photo also becomes the shop link's preview image on WhatsApp.
+
+### Posts for your status
+
+`POST` sends a caption listing what's in stock (up to 8 products, lowest price each) ending with the shop link. `POST sneakers` does one product with each size and price, on its photo if it has one. The caption comes as its own plain message, with no buttons, so the owner can forward it to their WhatsApp status or copy it to Instagram. Every caption carries the shop link, so orders from it are paid and recorded through the shop page. Pro, like `SHOP`.
 
 ### New-stock alerts
 

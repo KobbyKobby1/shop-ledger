@@ -26,3 +26,27 @@ assert.ok(previewTags({ title: 't', description: 'd', path: '/' }).includes('/og
 assert.ok(html.includes('https://wa.me/?text=Ama%20%26%20Co'), 'share link encoded');
 
 console.log('photos ok');
+
+// POST: captions the owner forwards to their status.
+{
+  const { shopCaption, productCaption, POST_MAX_PRODUCTS } = require('../src/commands/handlers/post');
+  const url = 'https://shop.example/s/ama';
+  const it = (name: string, price: number, label: string | null = null, soldOut = false) => ({ productId: 1, name, label, price, soldOut });
+  const all = shopCaption('Ama Styles', [it('Sneakers', 300, 'size 40-42'), it('Sneakers', 320.5, 'size 43-45'), it('Tote', 150), it('Gone', 9, null, true)], url);
+  assert.ok(all.includes('• Sneakers, from GHS 300') && all.includes('• Tote, GHS 150'), 'one line per product, whole cedis without .00');
+  assert.ok(!all.includes('Gone'), 'sold out left off');
+  assert.ok(all.trim().endsWith(url), 'ends with the shop link');
+  const many = shopCaption('S', Array.from({ length: POST_MAX_PRODUCTS + 3 }, (_, i) => it(`P${i}`, 10)), url);
+  assert.ok(many.includes('and 3 more on the page'), 'long lists are capped');
+  const one = productCaption('Ama Styles', [it('Sneakers', 300, 'size 40-42'), it('Sneakers', 12.5, 'size 43-45', true)], url);
+  assert.equal(one, `*Sneakers* at Ama Styles\nSize 40-42, GHS 300\n\nOrder and pay with MoMo or card: ${url}`);
+  assert.ok(productCaption('S', [it('Tea', 5)], url).startsWith('*Tea* at S\nGHS 5\n'), 'single price, no label');
+}
+
+// Receipts: the shop's number shown the way people read it.
+{
+  const { displayPhone } = require('../src/reports/receipt-pdf');
+  assert.equal(displayPhone('233241234567'), '+233 24 123 4567');
+  assert.equal(displayPhone('447700900123'), '+447700900123');
+}
+console.log('posts and receipt details ok');

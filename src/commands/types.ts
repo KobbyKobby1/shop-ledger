@@ -17,6 +17,12 @@ export interface Reply {
   options?: ReplyOption[];
   /** A file sent right after the text, e.g. a statement PDF. */
   document?: { filename: string; data: Buffer; caption?: string; mimeType?: string };
+  /**
+   * A message meant to be forwarded (e.g. to the owner's WhatsApp status): sent
+   * last, plain, with no buttons, so WhatsApp lets it be forwarded as it is.
+   * With an image, the text is the image's caption.
+   */
+  forward?: { text: string; image?: { data: Buffer; mimeType: string } };
 }
 
 export interface HandlerContext {

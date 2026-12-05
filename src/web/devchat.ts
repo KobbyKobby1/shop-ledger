@@ -50,6 +50,7 @@ devChatRouter.get('/dev/outbox', (req, res) => {
               href: `data:${m.reply.document.mimeType ?? 'application/pdf'};base64,${m.reply.document.data.toString('base64')}`,
             }
           : null,
+        image: m.image ? `data:${m.image.mimeType};base64,${m.image.data.toString('base64')}` : null,
       }))
   );
 });
@@ -142,6 +143,7 @@ devChatRouter.get('/dev', (_req, res) => {
         // *bold* the way WhatsApp shows it.
         var html = links(m.text).replace(/\\*([^*\\n]+)\\*/g, '<b>$1</b>')
           .replace(/\\x60{3}\\n?([\\s\\S]*?)\\n?\\x60{3}/g, '<pre style="margin:4px 0;font:13px/1.45 ui-monospace,Consolas,monospace;white-space:pre">$1</pre>');
+        if (m.image) html = '<img src="' + m.image + '" alt="" style="display:block;max-width:220px;border-radius:8px;margin-bottom:6px">' + html;
         if (m.document) html += '<div class="opts"><a download="' + esc(m.document.filename) + '" href="' + m.document.href + '">📎 ' + esc(m.document.filename) + '</a></div>';
         if (m.options.length) html += '<div class="opts">' + m.options.map(function (o) { return '<button type="button" data-id="' + esc(o.id) + '" title="' + esc(o.description || o.id) + '">' + esc(o.title) + '</button>'; }).join('') + '</div>';
         add('bot', html);
