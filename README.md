@@ -192,6 +192,10 @@ customer's number and the delivery address. Prices always come from the
 shop's own list on the server; quantities are whole numbers 1-99. The page
 needs `PAYOUT` set first, and closes while the owner's plan has lapsed.
 
+### Product photos
+
+Send a photo on WhatsApp with the product's name as the caption (for example `Sneakers`) and it shows on the shop page beside that product. A new photo replaces the old one; `PHOTO REMOVE Sneakers` takes it off. Photos are stored in Postgres (`product_photos`, 2 MB max, JPEG/PNG/WebP) and served from `/img/<product id>`. The first product photo also becomes the shop link's preview image on WhatsApp.
+
 ### New-stock alerts
 
 `NEW black sneakers, sizes 40 to 45` tells the shop's customers about something

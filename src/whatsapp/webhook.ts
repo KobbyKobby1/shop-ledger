@@ -5,6 +5,8 @@ import { isValidSignature } from './signature';
 import { handleIncomingMessage } from '../commands/router';
 import { pool } from '../db/pool';
 import { touchOwner } from './notify';
+import { findBusinessByPhone } from '../db/businesses';
+import { handlePhotoMessage } from '../commands/handlers/photo';
 
 dotenv.config();
 
@@ -80,6 +82,8 @@ interface IncomingMessage {
   interactive?: { button_reply?: { id: string }; list_reply?: { id: string } };
   // A tapped quick-reply button on a template message (automatic summaries).
   button?: { payload?: string };
+  // A photo; its caption names the product it's for (shop page photos).
+  image?: { id: string; caption?: string };
 }
 
 // A brake per phone number: a busy seller sends a few messages a minute; a
@@ -129,6 +133,14 @@ async function processMessage(message: IncomingMessage) {
     message.interactive?.button_reply?.id ??
     message.interactive?.list_reply?.id ??
     message.button?.payload;
+
+  if (message.image?.id) {
+    const business = await findBusinessByPhone(from);
+    if (business) {
+      await sendWhatsAppMessage(from, await handlePhotoMessage(business, message.image.id, message.image.caption ?? ''));
+      return;
+    }
+  }
 
   if (!text) {
     await sendWhatsAppMessage(

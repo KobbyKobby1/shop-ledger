@@ -270,4 +270,32 @@ export async function sendAlertTemplate(to: string, name: string, params: string
   }, false);
 }
 
+/** Largest photo kept for a product (WhatsApp sends compressed JPEGs, usually well under this). */
+export const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Downloads a photo someone sent the bot: Meta gives a short-lived address
+ * for the media id, fetched with the same token. Null if it fails, isn't an
+ * image, or is too big.
+ */
+export async function downloadMedia(mediaId: string): Promise<{ data: Buffer; mimeType: string } | null> {
+  if (!configured()) return null;
+  try {
+    const meta = await fetch(`https://graph.facebook.com/${WHATSAPP_API_VERSION}/${encodeURIComponent(mediaId)}`, {
+      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!meta.ok) throw new Error(`media lookup ${meta.status}`);
+    const info = (await meta.json()) as { url?: string; mime_type?: string; file_size?: number };
+    if (!info.url || !info.mime_type?.startsWith('image/') || (info.file_size ?? 0) > MAX_PHOTO_BYTES) return null;
+    const file = await fetch(info.url, { headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` }, signal: AbortSignal.timeout(TIMEOUT_MS * 2) });
+    if (!file.ok) throw new Error(`media download ${file.status}`);
+    const data = Buffer.from(await file.arrayBuffer());
+    return data.length && data.length <= MAX_PHOTO_BYTES ? { data, mimeType: info.mime_type } : null;
+  } catch (err) {
+    console.error('Downloading a photo from WhatsApp failed:', err);
+    return null;
+  }
+}
+
 export const whatsappConfigured = configured;

@@ -41,10 +41,12 @@ export async function ensureSlug(business: Pick<Business, 'id' | 'name' | 'slug'
 
 /** Everything the shop sells, one entry per price. Sold out = stock is tracked and none left. */
 export async function shopItems(businessId: number): Promise<(ShopItem & { productId: number })[]> {
-  const { rows } = await db.query<{ id: string; product_id: string; name: string; label: string | null; price: string; sold_out: boolean }>(
+  const { rows } = await db.query<{ id: string; product_id: string; name: string; label: string | null; price: string; sold_out: boolean; photo_v: string | null }>(
     `SELECT pp.id, p.id AS product_id, p.name, pp.label, pp.price,
-            (p.stock_quantity <= 0 AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id AND m.voided_at IS NULL)) AS sold_out
+            (p.stock_quantity <= 0 AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id AND m.voided_at IS NULL)) AS sold_out,
+            floor(extract(epoch FROM ph.updated_at))::text AS photo_v
      FROM product_prices pp JOIN products p ON p.id = pp.product_id
+     LEFT JOIN product_photos ph ON ph.product_id = p.id
      WHERE p.business_id = $1
      ORDER BY lower(p.name), pp.price`,
     [businessId]
@@ -56,6 +58,8 @@ export async function shopItems(businessId: number): Promise<(ShopItem & { produ
     label: r.label,
     price: parseFloat(r.price),
     soldOut: r.sold_out,
+    // ?v= changes when the photo does, so phones never show an old one from their cache.
+    photo: r.photo_v ? `/img/${r.product_id}?v=${r.photo_v}` : undefined,
   }));
 }
 
@@ -93,6 +97,15 @@ async function findShop(slug: string): Promise<Business | null> {
 }
 
 const notFound = (res: Response) => res.status(404).send(messagePage('Shop not found', 'Check the link with the seller.'));
+
+/** A product's photo for the shop page (photos are public, like the page itself). */
+shopRouter.get('/img/:id', safe(async (req, res) => {
+  if (!/^\d{1,18}$/.test(req.params.id)) return res.sendStatus(404);
+  const { rows } = await db.query<{ data: Buffer; mime_type: string }>('SELECT data, mime_type FROM product_photos WHERE product_id = $1', [req.params.id]);
+  if (!rows[0] || !/^image\/(jpeg|png|webp)$/.test(rows[0].mime_type)) return res.sendStatus(404);
+  res.set({ 'Content-Type': rows[0].mime_type, 'Cache-Control': 'public, max-age=604800, immutable', 'X-Content-Type-Options': 'nosniff' });
+  res.send(rows[0].data);
+}));
 
 shopRouter.get('/s/:slug', safe(async (req, res) => {
   const shop = await findShop(req.params.slug);

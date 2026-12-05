@@ -23,6 +23,7 @@ import { handleExceptions } from './handlers/exceptions';
 import { handlePlan, handleSubscribe, handleAutorenew } from './handlers/plan';
 import { handleShop } from './handlers/shop';
 import { handleNewStock } from './handlers/newstock';
+import { handlePhoto } from './handlers/photo';
 import { shopsFollowedBy, unsubscribe } from '../db/alerts';
 import { handleDelete } from './handlers/delete';
 import { handleSupport } from './handlers/support';
@@ -63,6 +64,7 @@ const HANDLERS: Record<string, CommandHandler> = {
   AUTORENEW: handleAutorenew,
   SHOP: handleShop,
   NEW: handleNewStock,
+  PHOTO: handlePhoto,
   DELETE: handleDelete,
   SUPPORT: handleSupport,
   CASE: handleCase,
@@ -166,6 +168,8 @@ const ALIASES: Record<string, string> = {
   CONTACT: 'SUPPORT',
   STOREFRONT: 'SHOP',
   NEWS: 'NEW',
+  PHOTOS: 'PHOTO',
+  PICTURE: 'PHOTO',
   ANNOUNCE: 'NEW',
   STATEMENTS: 'STATEMENT',
   CSV: 'EXPORT',
@@ -206,6 +210,7 @@ PRICE jollof 30 40 50 · STOCK ADD 20 jollof
 *Get paid by MoMo*
 PAYOUT MTN 0551234567, then LINK 2 jollof · SHOP (your shop page)
 NEW black sneakers (tell customers who asked for your news)
+Send a photo with a product's name as the caption to show it on your shop page
 
 *Reports*
 REPORT · REPORT MONTH · STATEMENT 1/9 - 30/9 · EXPORT · RECEIPT 231

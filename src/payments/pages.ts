@@ -12,19 +12,25 @@ export const publicUrl = () => (process.env.PUBLIC_URL ?? `http://localhost:${pr
  * Instagram shows a title, a line of text and the Shop Ledger card image
  * instead of a bare URL. The image must be an absolute URL to a PNG/JPG.
  */
-export function previewTags(p: { title: string; description: string; path: string }): string {
+export function previewTags(p: { title: string; description: string; path: string; image?: string }): string {
   const v = escapeHtml;
   const base = publicUrl();
+  // A shop link shows one of its own product photos when it has one: a picture
+  // of what's for sale gets more taps on a WhatsApp status than our card.
+  const image = p.image
+    ? `<meta property="og:image" content="${v(base + p.image)}">
+<meta property="og:image:alt" content="${v(p.title)}">`
+    : `<meta property="og:image" content="${v(base)}/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Shop Ledger: your shop's books, right in your chats">`;
   return `<meta property="og:type" content="website">
 <meta property="og:site_name" content="Shop Ledger">
 <meta property="og:title" content="${v(p.title)}">
 <meta property="og:description" content="${v(p.description)}">
 <meta property="og:url" content="${v(base + p.path)}">
-<meta property="og:image" content="${v(base)}/og.png">
-<meta property="og:image:type" content="image/png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Shop Ledger: your shop's books, right in your chats">
+${image}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="${v(p.description)}">`;
 }
@@ -222,7 +228,42 @@ ${head}
   @media (min-width: 48rem) { .bar { display: none; } }
   @media (max-width: 47.99rem) { .summary .go { display: none; } }
 
+  /* The shop page, v2: one row per product with its photo (or a lettered
+     tile), its sizes under its name, a stepper on each. */
+  .shophead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 0.875rem; margin: 0 0 1.25rem; }
+  .shophead .avatar { width: 3.25rem; height: 3.25rem; font-size: 1.375rem; }
+  .shophead .who { flex: 1 1 11rem; min-width: 0; }
+  .shophead h1 { font-size: 1.5rem; line-height: 1.15; margin: 0; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+  .shophead p { margin: 0.125rem 0 0; color: var(--ink-soft); font-size: 0.9375rem; }
+  .share { flex: none; display: inline-flex; align-items: center; gap: 0.375rem; width: auto; margin: 0; padding: 0.5rem 0.875rem; font-size: 0.875rem; font-weight: 700;
+    color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 99px; text-decoration: none; }
+  .share:active { background: var(--ground); transform: scale(0.98); }
+  @media (hover: hover) and (pointer: fine) { .share:hover { background: var(--ground); border-color: var(--ink-soft); } }
+  .listhead { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+  .listhead .count { color: var(--ink-soft); font-size: 0.875rem; }
+  .goods { list-style: none; margin: 0.75rem 0 0; padding: 0; }
+  .good { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: 0.875rem; padding: 1rem 0; }
+  .good + .good { border-top: 1px solid var(--rule); }
+  .good:first-child { padding-top: 0.25rem; } .good:last-child { padding-bottom: 0; }
+  .thumb { width: 4rem; height: 4rem; border-radius: 0.875rem; overflow: hidden; display: grid; place-items: center; font-weight: 800; font-size: 1.75rem; color: var(--ink); background: var(--tile, var(--accent-l)); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  a.thumb { text-decoration: none; }
+  .good h3 { margin: 0; font-size: 1.0625rem; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .choices { list-style: none; margin: 0.375rem 0 0; padding: 0; }
+  .choice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; padding: 0.375rem 0; }
+  .choice .what { min-width: 0; flex: 1 1 5rem; overflow-wrap: anywhere; }
+  .choice .what span { display: block; color: var(--ink-soft); font-size: 0.875rem; }
+  .choice .what b { display: block; font-weight: 700; white-space: nowrap; }
+  .choice.out { opacity: 0.5; }
+  .choice .step, .choice .soldout { margin-left: auto; }
+  .choice .step button { width: min(2.375rem, 11vw); height: min(2.5rem, 12vw); }
+  .choice .step input { width: min(2rem, 10vw); }
+  .choice .step input { height: min(2.5rem, 12vw); }
+  .choice.on .step { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  @media (prefers-color-scheme: dark) { span.thumb { background: var(--rule); } }
+
   .again { margin-top: 1rem; }
+  .again + .again { margin-top: 0.75rem; }
   .case .code { font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.06em; color: var(--ink-soft); }
   .case h2 { margin-top: 0.5rem; }
   .case p { margin: 0.5rem 0 0; color: var(--ink-soft); }
@@ -343,7 +384,8 @@ export function receiptPage(p: { bill: Bill; payer: string | null; paidAt: Date 
       <dt>Reference</dt><dd>${v(p.reference)}</dd>
     </dl>
   </section>
-  ${p.orderAgain ? `<a class="button quiet again" href="${v(p.orderAgain)}">Order again from ${v(p.bill.shop)}</a>` : ''}
+  ${p.orderAgain ? `<a class="button quiet again" href="${v(p.orderAgain)}">Order again from ${v(p.bill.shop)}</a>
+  <a class="button quiet again" id="share" href="https://wa.me/?text=${encodeURIComponent(`I ordered from ${p.bill.shop}: ${p.orderAgain}`)}" data-text="${v(`I ordered from ${p.bill.shop}: ${p.orderAgain}`)}" target="_blank" rel="noopener">${SHARE}Share ${v(p.bill.shop)} with a friend</a>${SHARE_SCRIPT}` : ''}
   <p class="fine">${v(p.bill.shop)} has been told. Keep this page as your receipt. Charged twice or another problem? <a href="/help?q=${v(p.reference)}">Get help with this payment</a>.</p>`
   );
 }
@@ -359,6 +401,8 @@ export interface ShopItem {
   label: string | null;
   price: number;
   soldOut: boolean;
+  /** The product's photo address, when the owner has sent one. */
+  photo?: string;
 }
 
 /**
@@ -370,33 +414,47 @@ export interface ShopItem {
  */
 export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; quantities?: Record<string, number>; note?: string; error?: string }): string {
   const v = escapeHtml;
-  // A product with several prices gets one heading and a row per size
-  // ("Jollof" then small / medium / large); items arrive sorted by product.
-  const perProduct = new Map<string, number>();
-  for (const i of p.items) perProduct.set(i.name, (perProduct.get(i.name) ?? 0) + 1);
-  const rows = p.items
-    .map((i, n) => {
-      const q = p.quantities?.[i.key] ?? 0;
-      const label = `${i.name}${i.label ? `, ${i.label}` : ''}`;
-      const grouped = (perProduct.get(i.name) ?? 1) > 1;
-      const head = grouped && p.items[n - 1]?.name !== i.name ? `<li class="ghead">${v(i.name)}</li>` : '';
-      const name = grouped
-        ? `<b>${i.label ? v(i.label) : money(i.price)}</b>${i.label ? `<span class="price">${money(i.price)}</span>` : ''}`
-        : `<b>${v(i.name)}</b>${i.label ? `<span class="lbl">${v(i.label)}</span>` : ''}<span class="price">${money(i.price)}</span>`;
-      return `${head}<li class="item${grouped ? ' sub' : ''}${i.soldOut ? ' out' : ''}">
-      <div class="name">${name}</div>
-      ${
-        i.soldOut
-          ? '<span class="soldout">Sold out</span>'
-          : `<div class="step"><button type="button" data-d="-1" aria-label="One less ${v(label)}">−</button><input name="${v(i.key)}" type="number" inputmode="numeric" min="0" max="99" value="${q}" data-price="${i.price}" data-name="${v(label)}" aria-label="How many ${v(label)}"><button type="button" data-d="1" aria-label="One more ${v(label)}">+</button></div>`
-      }
-    </li>`;
+  // One row per product (items arrive sorted by product): its photo or a
+  // lettered tile, its name, then each of its prices with a stepper.
+  const products: { name: string; photo?: string; items: ShopItem[] }[] = [];
+  for (const i of p.items) {
+    const last = products[products.length - 1];
+    if (last && last.name === i.name) {
+      last.items.push(i);
+      last.photo ??= i.photo;
+    } else products.push({ name: i.name, photo: i.photo, items: [i] });
+  }
+  const forSale = products.filter((g) => g.items.some((i) => !i.soldOut)).length;
+  const rows = products
+    .map((g) => {
+      const thumb = g.photo
+        ? `<a class="thumb" href="${v(g.photo)}" target="_blank" rel="noopener" aria-label="Photo of ${v(g.name)}"><img src="${v(g.photo)}" alt="" loading="lazy" width="64" height="64"></a>`
+        : `<span class="thumb" style="--tile:${tileColour(g.name)}" aria-hidden="true">${v(initial(g.name))}</span>`;
+      const opts = g.items
+        .map((i) => {
+          const q = p.quantities?.[i.key] ?? 0;
+          const label = `${i.name}${i.label ? `, ${i.label}` : ''}`;
+          // With one price and no size there's nothing to name: just the price.
+          const what = i.label ? `<span>${v(i.label)}</span><b>${money(i.price)}</b>` : `<b>${money(i.price)}</b>`;
+          return `<li class="choice${i.soldOut ? ' out' : ''}${q ? ' on' : ''}"><div class="what">${what}</div>${
+            i.soldOut
+              ? '<span class="soldout">Sold out</span>'
+              : `<div class="step"><button type="button" data-d="-1" aria-label="One less ${v(label)}">−</button><input name="${v(i.key)}" type="number" inputmode="numeric" min="0" max="99" value="${q}" data-price="${i.price}" data-name="${v(label)}" aria-label="How many ${v(label)}"><button type="button" data-d="1" aria-label="One more ${v(label)}">+</button></div>`
+          }</li>`;
+        })
+        .join('');
+      return `<li class="good">${thumb}<div><h3>${v(g.name)}</h3><ul class="choices">${opts}</ul></div></li>`;
     })
     .join('');
+  const shareText = `${p.shop}: order online and pay by MoMo or card ${publicUrl()}/s/${p.slug}`;
+  const share = `<a class="share" id="share" href="https://wa.me/?text=${encodeURIComponent(shareText)}" data-text="${v(shareText)}" target="_blank" rel="noopener">${SHARE}Share</a>`;
   const body = p.items.length
     ? `<form method="post" action="/s/${v(p.slug)}" novalidate>
     <div class="split menu-first">
-      <section class="card" aria-label="Menu"><h2>Menu</h2><p class="why">Pick how many of each.</p><ul class="menu">${rows}</ul></section>
+      <section class="card" aria-label="What's available">
+        <div class="listhead"><h2>Available now</h2><span class="count">${forSale} ${forSale === 1 ? 'item' : 'items'}</span></div>
+        <ul class="goods">${rows}</ul>
+      </section>
       <aside class="card summary" aria-label="Your order">
         <h2>Your order</h2>
         <div class="picked" id="picked" style="margin-top:0.875rem"></div>
@@ -422,11 +480,12 @@ export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; qua
       form.querySelectorAll('input[data-price]').forEach(function (el) {
         var q = Math.max(0, Math.min(99, parseInt(el.value, 10) || 0)), cost = q * parseFloat(el.dataset.price);
         sum += cost; count += q;
+        el.closest('.choice').classList.toggle('on', q > 0);
         if (q) lines += '<div class="line"><span class="what">' + q + ' × ' + esc(el.dataset.name) + '</span><span class="amt">' + money(cost) + '</span></div>';
       });
       sum = Math.round(sum * 100) / 100;
       picked.innerHTML = lines; sumEl.textContent = money(sum);
-      go.textContent = count ? 'Continue · ' + money(sum) : 'Pick something to order';
+      go.textContent = count ? 'Continue with ' + (count === 1 ? '1 item' : count + ' items') + ' (' + money(sum) + ')' : 'Tap + to add to your order';
       go.disabled = goSide.disabled = !count;
     }
     form.addEventListener('click', function (e) {
@@ -440,14 +499,37 @@ export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; qua
   })();
   </script>`
     : `<section class="card notice"><p>Nothing on sale here right now. Check back soon.</p></section>`;
+  const firstPhoto = products.find((g) => g.photo)?.photo;
   return layout(
     `${p.shop}`,
     `
-  ${shopHead(p.shop, 'Order online · pay with Mobile Money or card')}
-  ${body}`,
-    previewTags({ title: p.shop, description: shopBlurb(p.items), path: `/s/${p.slug}` }),
+  <header class="shophead"><span class="avatar" aria-hidden="true">${v(initial(p.shop))}</span><div class="who"><h1>${v(p.shop)}</h1><p>Order here and pay by Mobile Money or card</p></div>${share}</header>
+  ${body}
+  ${SHARE_SCRIPT}`,
+    previewTags({ title: p.shop, description: shopBlurb(p.items), path: `/s/${p.slug}`, image: firstPhoto }),
     true
   );
+}
+
+const SHARE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+/** Share opens the phone's own share sheet where there is one; otherwise the link goes to WhatsApp. */
+const SHARE_SCRIPT = `<script>
+(function () {
+  var a = document.getElementById('share'); if (!a || !navigator.share) return;
+  a.addEventListener('click', function (e) {
+    e.preventDefault();
+    navigator.share({ text: a.dataset.text }).catch(function () {});
+  });
+})();
+</script>`;
+
+const initial = (name: string) => (Array.from(name.trim())[0] ?? 'S').toUpperCase();
+/** A soft tile colour picked from the name, so each product without a photo keeps the same one. */
+const TILES = ['#e9f7f1', '#e8ebf6', '#fbefe1', '#f2e9f6', '#e6f2f8'];
+function tileColour(name: string): string {
+  let h = 0;
+  for (const c of name.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return TILES[h % TILES.length];
 }
 
 /** "Order jollof, kelewele and waakye. Pay by MoMo or card." for the shop's link preview. */

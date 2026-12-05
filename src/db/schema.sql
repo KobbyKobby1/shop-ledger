@@ -437,3 +437,13 @@ CREATE TABLE IF NOT EXISTS stock_alerts (
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_stock_alerts_business_created ON stock_alerts (business_id, created_at);
+
+-- Product photos for the shop page: the owner sends a photo on WhatsApp with
+-- the product's name as the caption. One photo per product, kept here (small
+-- JPEGs from WhatsApp, capped at 2 MB) and served at /img/<product id>.
+CREATE TABLE IF NOT EXISTS product_photos (
+  product_id  BIGINT PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+  data        BYTEA NOT NULL,
+  mime_type   TEXT NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
