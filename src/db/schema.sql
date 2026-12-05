@@ -409,3 +409,31 @@ CREATE TABLE IF NOT EXISTS whatsapp_retries (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_whatsapp_retries_next ON whatsapp_retries (next_at);
+
+-- New-stock alerts (NEW black sneakers, size 40-45): a seller tells customers
+-- who asked for their news. Asking is a tick on the payment page ("send me
+-- this shop's new stock"), unticked by default, and only counts once the
+-- payment goes through. Kept per shop and phone; opting out (STOP, or the
+-- button on an alert) sets opted_out_at, and nobody is messaged again until
+-- they tick it on a new purchase.
+ALTER TABLE payment_links ADD COLUMN IF NOT EXISTS alerts_opt_in BOOLEAN NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS stock_alert_subscribers (
+  business_id   BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  phone         TEXT NOT NULL,                       -- international, e.g. 233551234567
+  name          TEXT,
+  opted_in_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  opted_out_at  TIMESTAMPTZ,
+  PRIMARY KEY (business_id, phone)
+);
+CREATE INDEX IF NOT EXISTS idx_stock_alert_subscribers_phone ON stock_alert_subscribers (phone);
+-- Each alert a seller sent: what it said and how many it reached (also
+-- enforces one alert a day per shop, so customers aren't flooded).
+CREATE TABLE IF NOT EXISTS stock_alerts (
+  id           BIGSERIAL PRIMARY KEY,
+  business_id  BIGINT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  message      TEXT NOT NULL,
+  recipients   INT NOT NULL DEFAULT 0,
+  sent         INT NOT NULL DEFAULT 0,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_stock_alerts_business_created ON stock_alerts (business_id, created_at);

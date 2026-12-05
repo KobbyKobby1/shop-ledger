@@ -246,4 +246,28 @@ export async function sendTemplate(to: string, name: string, params: string[], b
   });
 }
 
+/**
+ * Sends a new-stock alert (CUSTOMER_TEMPLATES.newStock) to one customer:
+ * `params` fill the body, `slug` completes the shop-page button's address,
+ * and `stopPayload` comes back if they tap "Stop these messages".
+ */
+export async function sendAlertTemplate(to: string, name: string, params: string[], slug: string, stopPayload: string): Promise<boolean> {
+  if (devMode()) {
+    toDevOutbox(to, { text: `(template ${name}) ${params.join(' | ')}\n[See it and order] /s/${slug}`, options: [{ id: stopPayload, title: 'Stop these messages' }] });
+    return true;
+  }
+  return post(to, {
+    type: 'template',
+    template: {
+      name,
+      language: { code: process.env.WHATSAPP_TEMPLATE_LANG ?? 'en' },
+      components: [
+        { type: 'body', parameters: params.map((text) => ({ type: 'text', text: text.replace(/\s+/g, ' ').trim().slice(0, 900) })) },
+        { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: slug }] },
+        { type: 'button', sub_type: 'quick_reply', index: '1', parameters: [{ type: 'payload', payload: stopPayload }] },
+      ],
+    },
+  }, false);
+}
+
 export const whatsappConfigured = configured;

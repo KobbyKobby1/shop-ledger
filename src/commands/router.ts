@@ -22,6 +22,8 @@ import { handlePromise } from './handlers/promise';
 import { handleExceptions } from './handlers/exceptions';
 import { handlePlan, handleSubscribe, handleAutorenew } from './handlers/plan';
 import { handleShop } from './handlers/shop';
+import { handleNewStock } from './handlers/newstock';
+import { shopsFollowedBy, unsubscribe } from '../db/alerts';
 import { handleDelete } from './handlers/delete';
 import { handleSupport } from './handlers/support';
 import { handleCase } from './handlers/cases';
@@ -60,6 +62,7 @@ const HANDLERS: Record<string, CommandHandler> = {
   SUBSCRIBE: handleSubscribe,
   AUTORENEW: handleAutorenew,
   SHOP: handleShop,
+  NEW: handleNewStock,
   DELETE: handleDelete,
   SUPPORT: handleSupport,
   CASE: handleCase,
@@ -162,6 +165,8 @@ const ALIASES: Record<string, string> = {
   AGENT: 'SUPPORT',
   CONTACT: 'SUPPORT',
   STOREFRONT: 'SHOP',
+  NEWS: 'NEW',
+  ANNOUNCE: 'NEW',
   STATEMENTS: 'STATEMENT',
   CSV: 'EXPORT',
   RECEIPTS: 'RECEIPT',
@@ -200,6 +205,7 @@ PRICE jollof 30 40 50 · STOCK ADD 20 jollof
 
 *Get paid by MoMo*
 PAYOUT MTN 0551234567, then LINK 2 jollof · SHOP (your shop page)
+NEW black sneakers (tell customers who asked for your news)
 
 *Reports*
 REPORT · REPORT MONTH · STATEMENT 1/9 - 30/9 · EXPORT · RECEIPT 231
@@ -298,6 +304,30 @@ async function onboard(phone: string, text: string): Promise<string | Reply> {
 }
 
 /**
+ * A message from someone who gets a shop's new-stock alerts and isn't a shop
+ * themselves: they're usually replying to the alert ("is it in size 42?"),
+ * which this number can't answer. Point them to the shop, and let STOP stop
+ * every alert. Null when they don't follow any shop, or are signing up.
+ */
+async function customerReply(phone: string, command: string): Promise<string | null> {
+  const shops = await shopsFollowedBy(phone);
+  if (!shops.length) return null;
+  if (['STOP', 'UNSUBSCRIBE', 'STOPALL', 'OPTOUT'].includes(command)) {
+    const stopped = await unsubscribe(phone);
+    return `Done. You won't get new-stock messages from ${stopped.join(', ')} any more.`;
+  }
+  if (command === 'REGISTER') return null;
+  const { rows } = await db.query(`SELECT 1 FROM conversation_state WHERE phone = $1 AND kind = 'onboarding' AND expires_at > now()`, [phone]);
+  if (rows.length) return null;
+  return [
+    "This number only sends updates from shops you've bought from, so it can't answer questions. To ask the shop, message them directly:",
+    ...shops.slice(0, 5).map((s) => `${s.name}: https://wa.me/${s.owner}`),
+    '',
+    'Reply STOP to stop all these updates. Selling something yourself? Send REGISTER and your shop name to get your own Shop Ledger.',
+  ].join('\n');
+}
+
+/**
  * Entry point called by the webhook for every incoming text message (or
  * tapped button, whose id arrives here as text). Handles first-time
  * registration, then dispatches to the right command handler based on the
@@ -315,8 +345,20 @@ export async function handleIncomingMessage(from: string, text: string): Promise
     }
   }
 
+  // A customer tapped "Stop these messages" on a shop's new-stock alert.
+  if (first.command === 'STOPALERTS') {
+    const id = Number(first.rest.trim());
+    const stopped = await unsubscribe(from, Number.isInteger(id) && id > 0 ? id : undefined);
+    return stopped.length
+      ? `Done. You won't get new-stock messages from ${stopped.join(', ')} any more.`
+      : "You're not getting new-stock messages from that shop.";
+  }
+
   const business = await findBusinessByPhone(from);
-  if (!business) return onboard(from, text);
+  if (!business) {
+    const reply = await customerReply(from, first.command);
+    return reply ?? onboard(from, text);
+  }
 
   const { command: typed, rest } = splitCommand(text);
   const command = ALIASES[typed] ?? typed;

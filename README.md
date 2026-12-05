@@ -48,6 +48,7 @@ Bot replies:  Sale #231 recorded
 | Payment link | `LINK <what's being sold>` | `LINK 2 jollof`, `LINK jollof for 60` |
 | Where link payments go | `PAYOUT <network or bank> <number>` | `PAYOUT MTN 0551234567` |
 | Your shop page | `SHOP` | `SHOP` |
+| Tell customers what's new | `NEW <what's new>` (then tap Send) | `NEW black sneakers, sizes 40 to 45` |
 | Your plan / pay for it | `PLAN`, `SUBSCRIBE WEEK`/`MONTH`/`QUARTER` (or `RENEW`), `AUTORENEW ON`/`OFF` | `PLAN` |
 | Bought on credit (you owe a supplier) | `OWE <supplier> <amount> \| <what for>` | `OWE Mama Ngozi 500 \| shea butter` |
 | Paid a supplier | `PAID TO <supplier> <amount>` | `PAID TO Mama Ngozi 200` |
@@ -190,6 +191,33 @@ stock goes down, and the owner gets *🛒 New order!* with the items, the
 customer's number and the delivery address. Prices always come from the
 shop's own list on the server; quantities are whole numbers 1-99. The page
 needs `PAYOUT` set first, and closes while the owner's plan has lapsed.
+
+### New-stock alerts
+
+`NEW black sneakers, sizes 40 to 45` tells the shop's customers about something
+new, but only those who asked. The payment page (links and shop-page orders)
+has a tick, **unticked by default**: *"Send me Ama Styles' new stock on
+WhatsApp"*. It counts once that payment goes through. Paying a debt never
+signs anyone up.
+
+The owner first sees exactly what will go out and to how many customers, with
+**[Send to N]** and **[Cancel]**. Each customer gets the approved `new_stock`
+template — *"New from Ama Styles: black sneakers, sizes 40 to 45. Tap below to
+see it and order."* — with a **See it and order** button to the shop page (so
+orders pay there and record themselves) and **Stop these messages**.
+
+- One alert per shop every 24 hours, so customers keep wanting them.
+- Stopping: the button stops that shop; a customer replying `STOP` stops every
+  shop. Nobody is messaged again unless they tick the box on a new purchase.
+- A customer who replies to an alert ("in size 42?") is told this number
+  can't answer and given each shop's own WhatsApp link, instead of the sign-up
+  chat.
+- Needs `PAYOUT` set (the button opens the shop page) and Pro.
+- Setup: `npm run templates` submits `new_stock` as a **Marketing** template
+  (its URL button needs an https `PUBLIC_URL`); once approved, set
+  `WHATSAPP_NEW_STOCK_TEMPLATE=new_stock`. Meta charges per marketing message,
+  more than utility ones; `stock_alerts` records each alert and how many it
+  reached.
 
 ### Promise reminders
 

@@ -5,7 +5,7 @@ import { hasPro } from '../billing/plan';
 import { maxOnlineOrder, paystackConfigured } from './paystack';
 import { CartItem, cartLinkFor, findLink, publicUrl } from './links';
 import { messagePage, payPage, shopPage, ShopItem } from './pages';
-import { beginCheckout, cartBill, readPayer } from './routes';
+import { beginCheckout, cartBill, readAlerts, readPayer } from './routes';
 
 // The storefront: <PUBLIC_URL>/s/<slug>, the seller's own page to share in
 // their WhatsApp status, Instagram bio or ads. Customers pick quantities, see
@@ -140,7 +140,7 @@ shopRouter.post('/s/:slug', safe(async (req, res) => {
   }
   const tooBig = overLimit(order);
   if (tooBig) return res.status(400).send(shopPage({ shop: shop.name, slug: shop.slug!, items, quantities: picked, note: note ?? undefined, error: tooBig }));
-  res.send(payPage({ action: `/s/${shop.slug}/pay`, hidden, bill: cartBill(shop.name, order, note) }));
+  res.send(payPage({ action: `/s/${shop.slug}/pay`, hidden, bill: cartBill(shop.name, order, note), alerts: { checked: false } }));
 }));
 
 /**
@@ -163,15 +163,16 @@ shopRouter.post('/s/:slug/pay', safe(async (req, res) => {
   const tooBig = overLimit(order);
   if (tooBig) return res.status(400).send(shopPage({ shop: shop.name, slug: shop.slug!, items, quantities: picked, note: note ?? undefined, error: tooBig }));
   const payer = readPayer(req.body);
+  const alerts = readAlerts(req.body);
   const bill = cartBill(shop.name, order, note);
   const again = (error: string) =>
-    res.status(400).send(payPage({ action: `/s/${shop.slug}/pay`, hidden, bill, name: payer.name, phone: payer.phoneTyped, email: payer.emailTyped, error }));
+    res.status(400).send(payPage({ action: `/s/${shop.slug}/pay`, hidden, bill, name: payer.name, phone: payer.phoneTyped, email: payer.emailTyped, error, alerts: { checked: alerts } }));
   if (payer.error) return again(payer.error);
 
   try {
     const link = await findLink(await cartLinkFor(shop.id, order, note, payer.phone!));
     if (link!.status === 'paid') return res.redirect(303, `/p/${link!.code}`);
-    res.redirect(303, await beginCheckout(link!, { name: payer.name, phone: payer.phone!, email: payer.email }));
+    res.redirect(303, await beginCheckout(link!, { name: payer.name, phone: payer.phone!, email: payer.email }, false, alerts));
   } catch (err) {
     console.error('Starting a shop-page payment failed:', err);
     again('Paystack didn’t respond. Try again in a minute.');

@@ -75,6 +75,11 @@ export function readPayer(body: Record<string, unknown> | undefined) {
   return { name, phoneTyped, emailTyped, phone, email, error };
 }
 
+/** Sales and shop orders offer the shop's new-stock alerts; debts and plans don't. */
+export const offersAlerts = (link: { kind: string }) => link.kind === 'sale' || link.kind === 'cart';
+/** The new-stock tick on a payment form. */
+export const readAlerts = (body: Record<string, unknown> | undefined) => body?.alerts === 'on';
+
 /** How long tapping Pay again reuses the checkout already opened. */
 const REUSE_MINUTES = 10;
 
@@ -89,8 +94,11 @@ export async function beginCheckout(
   link: Link,
   payer: { name: string; phone: string; email: string | null },
   /** Paying for Pro: did this payer tick "save my card for auto-renew"? */
-  saveCard = false
+  saveCard = false,
+  /** A sale or order: did they tick "send me new stock"? Counts once the payment goes through. */
+  alerts = false
 ): Promise<string> {
+  await db.query('UPDATE payment_links SET alerts_opt_in = $2 WHERE code = $1', [link.code, alerts && offersAlerts(link)]);
   const recent = link.checkout_url && link.checkout_at && Date.now() - new Date(link.checkout_at).getTime() < REUSE_MINUTES * 60_000;
   const samePayer = link.payer_name === payer.name && link.payer_phone === payer.phone && (link.payer_email ?? null) === payer.email;
   // A checkout carries its payer's card choice, so a different choice needs a new one.
@@ -160,7 +168,7 @@ paymentsRouter.get('/p/:code', safe(async (req, res) => {
   const subscription = link.kind === 'subscription';
   const name = subscription ? link.business_name : (link.customer_name ?? link.payer_name ?? undefined);
   const phone = subscription ? link.owner_phone : (link.customer_phone ?? (link.kind === 'cart' ? link.payer_phone : null));
-  res.send(payPage({ action: `/p/${link.code}`, bill: await billFor(link), name, phone: phone ? `+${phone}` : undefined, email: link.payer_email ?? undefined, saveCard: subscription ? { checked: false } : undefined }));
+  res.send(payPage({ action: `/p/${link.code}`, bill: await billFor(link), name, phone: phone ? `+${phone}` : undefined, email: link.payer_email ?? undefined, saveCard: subscription ? { checked: false } : undefined, alerts: offersAlerts(link) ? { checked: false } : undefined }));
 }));
 
 /** The form: check the details, then send the customer to Paystack's checkout. */
@@ -172,8 +180,9 @@ paymentsRouter.post('/p/:code', safe(async (req, res) => {
   const payer = readPayer(req.body);
   const bill = await billFor(link);
   const saveCard = link.kind === 'subscription' && req.body?.save_card === 'on';
+  const alerts = offersAlerts(link) && readAlerts(req.body);
   const again = (error: string) =>
-    res.status(400).send(payPage({ action: `/p/${link.code}`, bill, name: payer.name, phone: payer.phoneTyped, email: payer.emailTyped, error, saveCard: link.kind === 'subscription' ? { checked: saveCard } : undefined }));
+    res.status(400).send(payPage({ action: `/p/${link.code}`, bill, name: payer.name, phone: payer.phoneTyped, email: payer.emailTyped, error, saveCard: link.kind === 'subscription' ? { checked: saveCard } : undefined, alerts: offersAlerts(link) ? { checked: alerts } : undefined }));
   if (payer.error) return again(payer.error);
   // Vendors' money goes straight to their own account, so they must have set one.
   if (!paystackConfigured() || (link.kind !== 'subscription' && !link.subaccount)) {
@@ -184,7 +193,7 @@ paymentsRouter.post('/p/:code', safe(async (req, res) => {
   }
 
   try {
-    res.redirect(303, await beginCheckout(link, { name: payer.name, phone: payer.phone!, email: payer.email }, saveCard));
+    res.redirect(303, await beginCheckout(link, { name: payer.name, phone: payer.phone!, email: payer.email }, saveCard, alerts));
   } catch (err) {
     console.error('Starting payment failed:', err);
     again('Paystack didn’t respond. Try again in a minute.');

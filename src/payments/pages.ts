@@ -290,6 +290,8 @@ export function payPage(p: {
   error?: string;
   /** Paying for Pro: offer to save the card for auto-renew (unticked by default). */
   saveCard?: { checked: boolean };
+  /** A sale or shop order: offer the shop's new-stock alerts (unticked by default: it's their choice). */
+  alerts?: { checked: boolean };
 }): string {
   const v = (s?: string) => escapeHtml(s ?? '');
   const total = p.bill.subtotal + p.bill.fee;
@@ -309,6 +311,7 @@ export function payPage(p: {
       <label for="email">Email <span class="opt">(optional, for a receipt by email)</span></label>
       <input id="email" name="email" type="email" autocomplete="email" inputmode="email" enterkeyhint="go" maxlength="120" value="${v(p.email)}">
       ${p.saveCard ? `<label class="check"><input type="checkbox" name="save_card"${p.saveCard.checked ? ' checked' : ''}> If I pay by card, save it so Pro can renew automatically. It's only charged if auto-renew is switched on, and it can be switched off any time.</label>` : ''}
+      ${p.alerts ? `<label class="check"><input type="checkbox" name="alerts"${p.alerts.checked ? ' checked' : ''}> Send me ${v(p.bill.shop)}’s new stock on WhatsApp. At most one message a day; reply STOP any time.</label>` : ''}
       ${p.error ? `<p class="error" role="alert">${v(p.error)}</p>` : ''}
       <button type="submit">${LOCK}Pay ${money(total)}</button>
       <p class="fine">Next you'll choose Mobile Money or card on Paystack's secure page. Your name and number go to ${v(p.bill.shop)} only. By paying you agree to the <a href="/terms">Terms</a>; see the <a href="/privacy">Privacy Policy</a>.</p>

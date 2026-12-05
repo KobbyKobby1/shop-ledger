@@ -62,7 +62,7 @@ export const hasPro = (b: Pick<Business, 'trial_ends_at' | 'paid_until'>, now = 
  * free forever. EXPORT stays free on purpose: a seller can always take their
  * records with them (apps that held data hostage lost their users' trust).
  */
-export const PRO_COMMANDS = new Set(['LINK', 'SHOP', 'STATEMENT', 'SUMMARY']);
+export const PRO_COMMANDS = new Set(['LINK', 'SHOP', 'STATEMENT', 'SUMMARY', 'NEW']);
 
 /** What a Pro command does, for the "that's part of Pro" reply. */
 export const PRO_WHAT: Record<string, string> = {
@@ -70,6 +70,7 @@ export const PRO_WHAT: Record<string, string> = {
   SHOP: 'Your shop page: customers order and pay online',
   STATEMENT: 'PDF statements, ready for a bank or loan officer',
   SUMMARY: 'Automatic daily, weekly and monthly reports',
+  NEW: 'New-stock alerts to customers who asked for your news',
 };
 
 /** One line per Pro feature, for PLAN and the trial-end message. */
@@ -79,6 +80,7 @@ export const PRO_FEATURES = [
   'Your own shop page for WhatsApp and Instagram orders',
   'PDF statements, ready for a bank or loan officer',
   'Automatic daily, weekly and monthly reports',
+  'New-stock alerts to customers who asked for your news',
 ];
 
 export const formatDate = (d: Date) =>

@@ -45,6 +45,27 @@ export const TEMPLATES = {
 
 export type TemplateKind = keyof typeof TEMPLATES;
 
+/**
+ * Templates sent to a shop's customers rather than its owner. New-stock
+ * alerts (NEW) are marketing, so Meta charges more for them and only allows
+ * them to people who asked: see stock_alert_subscribers. The URL button opens
+ * the shop page (its slug fills {{1}} in the address); the quick reply lets
+ * the customer stop alerts from that shop in one tap.
+ * Meta rejects a body that starts or ends with a {{variable}}.
+ */
+export const CUSTOMER_TEMPLATES = {
+  newStock: {
+    env: 'WHATSAPP_NEW_STOCK_TEMPLATE',
+    name: 'new_stock',
+    category: 'MARKETING',
+    body: 'New from {{1}}: {{2}}. Tap below to see it and order.',
+    example: ['Ama Styles', 'black sneakers, sizes 40 to 45'],
+    urlButtonText: 'See it and order',
+    urlExample: 'ama-styles',
+    stopButtonText: 'Stop these messages',
+  },
+} as const;
+
 /** Meta allows free-form messages for 24h after the owner's last message; keep a margin. */
 const WINDOW_HOURS = 23;
 

@@ -3,9 +3,9 @@
  *   "SALE 150 | Fried Rice | Ama | MoMo"  ->  { command: "SALE", rest: "150 | Fried Rice | Ama | MoMo" }
  */
 export function splitCommand(text: string): { command: string; rest: string } {
-  // The keyword ends at a space or a field separator, so "DELIVERY, Kwame"
-  // and "SALE|150" work too.
-  const m = text.trim().match(/^([^\s|,]*)[\s|,]*([\s\S]*)$/)!;
+  // The keyword ends at a space, a field separator or a colon, so
+  // "DELIVERY, Kwame", "SALE|150" and "NEW: black sneakers" work too.
+  const m = text.trim().match(/^([^\s|,:]*)[\s|,:]*([\s\S]*)$/)!;
   return { command: m[1].toUpperCase(), rest: m[2].trim() };
 }
 

@@ -3,6 +3,7 @@ import { db, withTransaction } from '../db/pool';
 import { adjustStock } from '../db/products';
 import { getBalance } from '../db/credit';
 import { clearPromise } from '../db/promises';
+import { subscribe } from '../db/alerts';
 import { closestMatch, formatGHS, internationalPhone } from '../commands/parser';
 import { notifyOwner } from '../whatsapp/notify';
 import { applyRecovery, notifyStaff, openCase } from './cases';
@@ -36,6 +37,7 @@ export interface PaymentLink {
   checkout_at: Date | null;
   plan_period: Period | null; // subscription links: how much Pro it buys (null = a month)
   save_card: boolean; // subscription links: the card choice of the last checkout (decides reuse; consent itself rides on each payment)
+  alerts_opt_in: boolean; // sales and orders: the payer ticked "send me new stock" (counts once paid)
 }
 
 /** One line of a storefront order. */
@@ -401,6 +403,10 @@ Link ${link.code}: Paystack confirmed ${tx.currency} ${(tx.amount / 100).toFixed
       : await upsertPayer(link.business_id, link.payer_name, link.payer_phone, link.payer_email);
     // "Ama Mensah (saved as Ama)" when the saved name differs from what they typed.
     const who = payer.name.toLowerCase() === link.payer_name.toLowerCase() ? link.payer_name : `${link.payer_name} (saved as ${payer.name})`;
+    // They ticked "send me new stock" and the payment went through: that's their consent.
+    if (link.alerts_opt_in && (link.kind === 'sale' || link.kind === 'cart')) {
+      await subscribe(link.business_id, internationalPhone(link.payer_phone) ?? link.payer_phone, link.payer_name);
+    }
     const rec = await recordLinkSale(link, tx, payer.id, who);
     await db.query(
       `UPDATE payment_links SET status = 'paid', paid_at = now(), sale_id = $2, credit_payment_id = $3 WHERE id = $1`,
