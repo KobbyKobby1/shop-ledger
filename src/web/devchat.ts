@@ -2,8 +2,26 @@ import express, { Router } from 'express';
 import { db } from '../db/pool';
 import { handleIncomingMessage } from '../commands/router';
 import { devOutbox, sendWhatsAppMessage } from '../whatsapp/client';
-import { touchOwner } from '../whatsapp/notify';
+import { CUSTOMER_TEMPLATES, TEMPLATES, touchOwner } from '../whatsapp/notify';
 import { internationalPhone } from '../commands/parser';
+
+/**
+ * A template the way the phone shows it: its approved wording with the values
+ * filled in, its button names, and the shop link as a real link.
+ */
+function asPhoneShows(m: (typeof devOutbox)[number]) {
+  const t = m.template;
+  const def = t && [...Object.values(TEMPLATES), ...Object.values(CUSTOMER_TEMPLATES)].find((d) => d.name === t.name);
+  if (!t || !def) return { text: m.reply.text, options: m.reply.options ?? [], template: false, link: null };
+  const text = def.body.replace(/\{\{(\d+)\}\}/g, (_: string, n: string) => t.params[Number(n) - 1] ?? '');
+  const buttonText = 'buttonText' in def ? def.buttonText : 'stopButtonText' in def ? def.stopButtonText : null;
+  return {
+    text,
+    options: (m.reply.options ?? []).map((o) => ({ ...o, title: buttonText ?? o.title })),
+    template: true,
+    link: t.url && 'urlButtonText' in def ? { title: def.urlButtonText, href: t.url } : null,
+  };
+}
 
 // The chat simulator: <PUBLIC_URL>/dev, on only with DEV_CHAT=on. You type as
 // any phone number and get the bot's replies, buttons and files in the
@@ -42,14 +60,13 @@ devChatRouter.get('/dev/outbox', (req, res) => {
       .filter((m) => m.to === phone && m.id > after)
       .map((m) => ({
         id: m.id,
-        text: m.reply.text,
-        options: m.reply.options ?? [],
         document: m.reply.document
           ? {
               filename: m.reply.document.filename,
               href: `data:${m.reply.document.mimeType ?? 'application/pdf'};base64,${m.reply.document.data.toString('base64')}`,
             }
           : null,
+        ...asPhoneShows(m),
         image: m.image ? `data:${m.image.mimeType};base64,${m.image.data.toString('base64')}` : null,
       }))
   );
@@ -144,6 +161,8 @@ devChatRouter.get('/dev', (_req, res) => {
         var html = links(m.text).replace(/\\*([^*\\n]+)\\*/g, '<b>$1</b>')
           .replace(/\\x60{3}\\n?([\\s\\S]*?)\\n?\\x60{3}/g, '<pre style="margin:4px 0;font:13px/1.45 ui-monospace,Consolas,monospace;white-space:pre">$1</pre>');
         if (m.image) html = '<img src="' + m.image + '" alt="" style="display:block;max-width:220px;border-radius:8px;margin-bottom:6px">' + html;
+        if (m.link) html += '<div class="opts"><a class="urlbtn" href="' + esc(m.link.href) + '" target="_blank" rel="noopener">↗ ' + esc(m.link.title) + '</a></div>';
+        if (m.template) html = '<small style="display:block;opacity:.6;margin-bottom:4px">Template message</small>' + html;
         if (m.document) html += '<div class="opts"><a download="' + esc(m.document.filename) + '" href="' + m.document.href + '">📎 ' + esc(m.document.filename) + '</a></div>';
         if (m.options.length) html += '<div class="opts">' + m.options.map(function (o) { return '<button type="button" data-id="' + esc(o.id) + '" title="' + esc(o.description || o.id) + '">' + esc(o.title) + '</button>'; }).join('') + '</div>';
         add('bot', html);

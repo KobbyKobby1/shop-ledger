@@ -84,11 +84,13 @@ export function isLocalSetup(env: NodeJS.ProcessEnv = process.env): boolean {
     return false;
   }
 }
-export const devOutbox: { id: number; to: string; reply: Reply; image?: { data: Buffer; mimeType: string } }[] = [];
+/** A template as sent: the simulator fills in its approved wording, like the customer's phone does. */
+export type DevTemplate = { name: string; params: string[]; url?: string };
+export const devOutbox: { id: number; to: string; reply: Reply; image?: { data: Buffer; mimeType: string }; template?: DevTemplate }[] = [];
 let devSeq = 0;
-function toDevOutbox(to: string, reply: Reply) {
+function toDevOutbox(to: string, reply: Reply, template?: DevTemplate) {
   const { forward, ...rest } = reply;
-  devOutbox.push({ id: ++devSeq, to, reply: rest });
+  devOutbox.push({ id: ++devSeq, to, reply: rest, template });
   if (forward) devOutbox.push({ id: ++devSeq, to, reply: { text: forward.text }, image: forward.image });
   if (devOutbox.length > 200) devOutbox.shift();
 }
@@ -239,7 +241,7 @@ export async function sendWhatsAppMessage(to: string, reply: string | Reply): Pr
  */
 export async function sendTemplate(to: string, name: string, params: string[], button?: string): Promise<boolean> {
   if (devMode()) {
-    toDevOutbox(to, { text: `(template ${name}) ${params.join(' | ')}`, options: button ? [{ id: button, title: 'Template button' }] : undefined });
+    toDevOutbox(to, { text: `(template ${name}) ${params.join(' | ')}`, options: button ? [{ id: button, title: 'Template button' }] : undefined }, { name, params });
     return true;
   }
   return post(to, {
@@ -263,7 +265,7 @@ export async function sendTemplate(to: string, name: string, params: string[], b
  */
 export async function sendAlertTemplate(to: string, name: string, params: string[], slug: string, stopPayload: string): Promise<boolean> {
   if (devMode()) {
-    toDevOutbox(to, { text: `(template ${name}) ${params.join(' | ')}\n[See it and order] /s/${slug}`, options: [{ id: stopPayload, title: 'Stop these messages' }] });
+    toDevOutbox(to, { text: `(template ${name}) ${params.join(' | ')}`, options: [{ id: stopPayload, title: 'Stop these messages' }] }, { name, params, url: `/s/${slug}` });
     return true;
   }
   return post(to, {
