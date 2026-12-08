@@ -10,7 +10,7 @@ export const handleReceipt: CommandHandler = async (business, rest): Promise<Rep
   let id = rest.trim().replace(/^(sale\s*)?#?/i, '');
   if (!id) {
     const { rows } = await db.query<{ id: string }>(
-      'SELECT id FROM sales WHERE business_id = $1 AND voided_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1',
+      'SELECT number::text AS id FROM sales WHERE business_id = $1 AND voided_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1',
       [business.id]
     );
     if (!rows[0]) return 'No sales yet. Record one, then send RECEIPT.';

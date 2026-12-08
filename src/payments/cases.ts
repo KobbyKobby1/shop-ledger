@@ -219,7 +219,8 @@ export async function markRefunded(c: RefundCase, actor: 'system' | 'customer' |
   );
   const link = rows[0];
   if (link) {
-    const message = vendorRefundNotice(c, await orderText(link), link.sale_id ? String(link.sale_id) : null);
+    const saleNo = link.sale_id ? (await db.query<{ number: number }>('SELECT number FROM sales WHERE id = $1 -- includes voided', [link.sale_id])).rows[0]?.number : null;
+    const message = vendorRefundNotice(c, await orderText(link), saleNo ? String(saleNo) : null);
     await sendWhatsAppMessage(link.owner_phone, { text: message, options: [{ id: `CASE ${c.code}`, title: 'View case' }] }).catch((err) =>
       console.error('Refund notice to seller failed:', err)
     );
@@ -296,7 +297,7 @@ export async function keepAsSecondOrder(code: string): Promise<{ ok: boolean; me
     if (!customerId) return { ok: false, message: 'This order can no longer be changed. Please contact support.' };
     const rec = await recordLinkSale(link, pay[0].raw, customerId, link.payer_name);
     await db.query(`UPDATE refund_cases SET status = 'kept', resolved_at = now() WHERE id = $1`, [c.id]);
-    await logEvent(c.id, 'customer', `Customer chose to keep the second payment as a second order${rec.saleId ? ` (Sale #${rec.saleId})` : ''}. No refund due.`);
+    await logEvent(c.id, 'customer', `Customer chose to keep the second payment as a second order${rec.saleNo ? ` (Sale #${rec.saleNo})` : ''}. No refund due.`);
     const { rows: b } = await db.query<{ phone: string }>('SELECT owner_whatsapp_number AS phone FROM businesses WHERE id = $1', [c.business_id]);
     return {
       ok: true,

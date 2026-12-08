@@ -447,3 +447,26 @@ CREATE TABLE IF NOT EXISTS product_photos (
   mime_type   TEXT NOT NULL,
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Sale numbers count per shop (1, 2, 3...), so a new shop's first receipt is
+-- #1, not the platform-wide id. Assigned on insert under a per-shop lock.
+ALTER TABLE sales ADD COLUMN IF NOT EXISTS number INT;
+UPDATE sales s SET number = r.n
+FROM (
+  SELECT x.id,
+         (SELECT COALESCE(MAX(y.number), 0) FROM sales y WHERE y.business_id = x.business_id)
+           + row_number() OVER (PARTITION BY x.business_id ORDER BY x.id) AS n
+  FROM sales x WHERE x.number IS NULL
+) r
+WHERE s.id = r.id;
+CREATE OR REPLACE FUNCTION set_sale_number() RETURNS trigger AS $$
+BEGIN
+  IF NEW.number IS NULL THEN
+    PERFORM pg_advisory_xact_lock(724501, NEW.business_id::int);
+    SELECT COALESCE(MAX(number), 0) + 1 INTO NEW.number FROM sales WHERE business_id = NEW.business_id;
+  END IF;
+  RETURN NEW;
+END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS sales_number ON sales;
+CREATE TRIGGER sales_number BEFORE INSERT ON sales FOR EACH ROW EXECUTE FUNCTION set_sale_number();
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_business_number ON sales (business_id, number);

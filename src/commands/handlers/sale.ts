@@ -185,13 +185,13 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
   if (learnPrice !== null) await addPrice(product.id, learnPrice);
 
   const sizeLabel = used?.label ?? sized.label ?? null;
-  const { rows: inserted } = await db.query<{ id: string }>(
+  const { rows: inserted } = await db.query<{ id: string; number: number }>(
     `INSERT INTO sales (business_id, customer_id, product_id, product_name_raw, amount, quantity, payment_method, price_label, raw_message)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-     RETURNING id`,
+     RETURNING id, number`,
     [business.id, customer?.id ?? null, product.id, productName, amount, lead.quantity, onCredit ? 'Credit' : paymentMethod ?? null, sizeLabel, rawMessage]
   );
-  const saleId = inserted[0].id;
+  const saleNo = inserted[0].number; // per shop: 1, 2, 3...
 
   const [{ rows: totals }, { rows: tracked }] = await Promise.all([
     db.query<{ total: string; ever: string }>(
@@ -218,7 +218,7 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
     const corrected = [String(lead.quantity), productName, customerName ?? '', paymentMethod ?? '']
       .join(' | ')
       .replace(/(\s\|\s)+$/, '');
-    extra.push({ id: `EDIT SALE #${saleId} ${corrected}`, title: `It was GHS ${lead.quantity}` });
+    extra.push({ id: `EDIT SALE #${saleNo} ${corrected}`, title: `It was GHS ${lead.quantity}` });
   }
 
   const unit = round2(amount / lead.quantity);
@@ -226,7 +226,7 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
   // New sellers get a tip on the shorter way to type; after a few sales it's noise.
   const newSeller = parseInt(totals[0].ever, 10) <= 3;
   const text = [
-    `✅ Sale #${saleId} saved: *${formatGHS(amount)}*`,
+    `✅ Sale #${saleNo} saved: *${formatGHS(amount)}*`,
     [item, customer?.name, onCredit ? 'on credit' : paymentMethod].filter(Boolean).join(' · '),
     owes !== null && customer ? `${customer.name} now owes you *${formatGHS(owes)}*` : null,
     stockWarning,
@@ -238,6 +238,6 @@ export const handleSale: CommandHandler = async (business, rest, rawMessage, ctx
     .filter((l) => l !== null)
     .join('\n');
   // WhatsApp allows 3 buttons: Undo, one extra, Today's report. Offer the receipt when the slot is free.
-  if (!extra.length) extra.push({ id: `RECEIPT ${saleId}`, title: 'Receipt' });
-  return afterRecord(text, 'sale', saleId, extra);
+  if (!extra.length) extra.push({ id: `RECEIPT ${saleNo}`, title: 'Receipt' });
+  return afterRecord(text, 'sale', String(saleNo), extra);
 };

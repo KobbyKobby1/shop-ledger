@@ -33,30 +33,31 @@ const money = (n: number) => `GHS ${n.toLocaleString('en-GH', { minimumFractionD
  * A sale as a receipt. Sales paid together through a link or the shop page
  * (same "PAYLINK <code> <reference>" trail) come out as one receipt.
  */
-export async function getReceipt(businessId: number, saleId: string): Promise<Receipt | null> {
+/** A receipt by the shop's own sale number (the # owners see). */
+export async function getReceipt(businessId: number, saleNo: string): Promise<Receipt | null> {
   const { rows: first } = await db.query<{ raw_message: string }>(
-    'SELECT raw_message FROM sales WHERE id = $1 AND business_id = $2 AND voided_at IS NULL',
-    [saleId, businessId]
+    'SELECT raw_message FROM sales WHERE number = $1 AND business_id = $2 AND voided_at IS NULL',
+    [saleNo, businessId]
   );
   if (!first[0]) return null;
   const paylink = first[0].raw_message.match(/^PAYLINK (\S+) (\S+)$/);
   const { rows } = await db.query<{
-    id: string; created_at: Date; product: string; size: string | null; quantity: string | null; amount: string;
+    id: string; number: number; created_at: Date; product: string; size: string | null; quantity: string | null; amount: string;
     customer: string | null; payment: string | null; shop: string; phone: string; slug: string | null; subaccount: string | null;
   }>(
-    `SELECT s.id, s.created_at, COALESCE(p.name, s.product_name_raw) AS product, s.price_label AS size, s.quantity, s.amount,
+    `SELECT s.id, s.number, s.created_at, COALESCE(p.name, s.product_name_raw) AS product, s.price_label AS size, s.quantity, s.amount,
             c.name AS customer, s.payment_method AS payment, b.name AS shop, b.owner_whatsapp_number AS phone,
             b.slug, b.paystack_subaccount AS subaccount
      FROM sales s JOIN businesses b ON b.id = s.business_id
      LEFT JOIN products p ON p.id = s.product_id LEFT JOIN customers c ON c.id = s.customer_id
-     WHERE s.business_id = $1 AND s.voided_at IS NULL AND ${paylink ? 's.raw_message = $2' : 's.id = $2'}
+     WHERE s.business_id = $1 AND s.voided_at IS NULL AND ${paylink ? 's.raw_message = $2' : 's.number = $2'}
      ORDER BY s.id`,
-    [businessId, paylink ? first[0].raw_message : saleId]
+    [businessId, paylink ? first[0].raw_message : saleNo]
   );
   if (!rows.length) return null;
   return {
     shop: rows[0].shop,
-    number: rows[0].id,
+    number: String(rows[0].number),
     at: rows[0].created_at,
     lines: rows.map((r) => {
       const qty = r.quantity === null ? 1 : parseFloat(r.quantity);

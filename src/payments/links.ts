@@ -234,14 +234,16 @@ export async function recordLinkSale(link: LinkRow, tx: VerifiedTransaction, cus
     // A storefront order: one sale per item, all for this customer.
     const items = await linkItems(link.id);
     const ids: string[] = [];
+    const nos: number[] = [];
     for (const i of items) {
       if (i.productId) await adjustStock(i.productId, -i.quantity);
-      const { rows: sale } = await db.query<{ id: string }>(
+      const { rows: sale } = await db.query<{ id: string; number: number }>(
         `INSERT INTO sales (business_id, customer_id, product_id, product_name_raw, amount, quantity, payment_method, price_label, raw_message)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, number`,
         [link.business_id, customerId, i.productId, i.productName, Math.round(i.quantity * i.unitPrice * 100) / 100, i.quantity, method, i.label, trail]
       );
       ids.push(sale[0].id);
+      nos.push(sale[0].number);
     }
     let what = items.map(itemText).join(', ');
     const note = [
@@ -255,19 +257,19 @@ export async function recordLinkSale(link: LinkRow, tx: VerifiedTransaction, cus
       .filter(Boolean)
       .join('\n');
     if (link.note) what += `, deliver to ${link.note}`;
-    return { note, what, saleId: ids[0], creditPaymentId: null as string | null };
+    return { note, what, saleId: ids[0], saleNo: nos[0] as number | null, creditPaymentId: null as string | null };
   }
   if (link.kind === 'sale') {
     const quantity = parseFloat(link.quantity ?? '1');
     if (link.product_id) await adjustStock(link.product_id, -quantity);
-    const { rows: sale } = await db.query<{ id: string }>(
+    const { rows: sale } = await db.query<{ id: string; number: number }>(
       `INSERT INTO sales (business_id, customer_id, product_id, product_name_raw, amount, quantity, payment_method, price_label, raw_message)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, number`,
       [link.business_id, customerId, link.product_id, link.product_name, amount, quantity, method, link.price_label, trail]
     );
     const what = `${quantity !== 1 ? `${quantity} ` : ''}${link.product_name}${link.price_label ? ` (${link.price_label})` : ''}`;
-    const note = `✅ *${who} paid you ${formatGHS(amount)}* for ${what} (${method}).\nI've saved it as sale #${sale[0].id}, and their number is in your customers.`;
-    return { note, what, saleId: sale[0].id, creditPaymentId: null as string | null };
+    const note = `✅ *${who} paid you ${formatGHS(amount)}* for ${what} (${method}).\nI've saved it as sale #${sale[0].number}, and their number is in your customers.`;
+    return { note, what, saleId: sale[0].id, saleNo: sale[0].number as number | null, creditPaymentId: null as string | null };
   }
   // A debt link: a repayment (a second one simply leaves the customer in credit).
   const { rows: payment } = await db.query<{ id: string }>(
@@ -277,7 +279,7 @@ export async function recordLinkSale(link: LinkRow, tx: VerifiedTransaction, cus
   const left = await getBalance(link.business_id, customerId);
   if (left <= 0) await clearPromise(customerId);
   const note = `✅ ${who} paid ${formatGHS(amount)} of what they owe (${method}).\nPayment #${payment[0].id} recorded. ${left > 0 ? `Still owes ${formatGHS(left)}.` : left < 0 ? `They are now GHS ${(-left).toFixed(2)} in credit.` : 'All paid up.'}`;
-  return { note, what: 'what they owe', saleId: null as string | null, creditPaymentId: payment[0].id };
+  return { note, what: 'what they owe', saleId: null as string | null, saleNo: null as number | null, creditPaymentId: payment[0].id };
 }
 
 /**
@@ -420,7 +422,7 @@ Link ${link.code}: Paystack confirmed ${tx.currency} ${(tx.amount / 100).toFixed
       ownerPhone: await ownerOf(),
       note: recovered ? `${rec.note}
 ${recovered}` : rec.note,
-      receiptFor: rec.saleId,
+      receiptFor: rec.saleNo,
       template: { kind: 'payment' as const, params: [link.payer_name, formatGHS(parseFloat(link.amount)), rec.what] },
     };
   });
