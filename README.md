@@ -198,6 +198,10 @@ needs `PAYOUT` set first, and closes while the owner's plan has lapsed.
 
 Send a photo on WhatsApp with the product's name as the caption (for example `Sneakers`) and it shows on the shop page beside that product. A new photo replaces the old one; `PHOTO REMOVE Sneakers` takes it off. Photos are stored in Postgres (`product_photos`, 2 MB max, JPEG/PNG/WebP) and served from `/img/<product id>`. The first product photo also becomes the shop link's preview image on WhatsApp.
 
+### Ready-made shops (outreach)
+
+To show a seller what Shop Ledger does before they sign up, build their shop page from their public posts and send them the link. Write a JSON file (see the top of `src/db/create-draft.ts`) with their name and products, prices and photos, then run `npm run draft -- drafts/their-shop.json` against the live database. It prints the page link, a claim code and a message to send them. The page shows their products but takes no orders and is kept out of search. When they tap the claim link (or send `CLAIM <code>` from their WhatsApp), their number becomes the shop's owner with the products, prices and photos already in, and the page keeps its address. A number that already has a shop can't claim another. Needs `WHATSAPP_BOT_NUMBER` for the claim link.
+
 ### Posts for your status
 
 `POST` sends a caption listing what's in stock (up to 8 products, lowest price each) ending with the shop link. `POST sneakers` does one product with each size and price, on its photo if it has one. The caption comes as its own plain message, with no buttons, so the owner can forward it to their WhatsApp status or copy it to Instagram. Every caption carries the shop link, so orders from it are paid and recorded through the shop page. Pro, like `SHOP`.

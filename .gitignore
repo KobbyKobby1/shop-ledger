@@ -13,3 +13,6 @@ brand-drafts/
 
 # Claude Code settings for this computer: never committed
 .claude/
+
+# Ready-made shop files (outreach): kept out of git, they hold sellers' details.
+drafts/

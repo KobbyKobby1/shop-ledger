@@ -1,3 +1,5 @@
+import { draftItems, draftPhoto, findOpenDraft } from '../db/drafts';
+import { contactNumber } from '../web/landing';
 import express, { Request, Response, Router } from 'express';
 import { db } from '../db/pool';
 import { Business } from '../db/businesses';
@@ -99,6 +101,14 @@ async function findShop(slug: string): Promise<Business | null> {
 const notFound = (res: Response) => res.status(404).send(messagePage('Shop not found', 'Check the link with the seller.'));
 
 /** A product's photo for the shop page (photos are public, like the page itself). */
+shopRouter.get('/img/d/:id', safe(async (req, res) => {
+  if (!/^\d{1,18}$/.test(req.params.id)) return res.sendStatus(404);
+  const photo = await draftPhoto(req.params.id);
+  if (!photo || !/^image\/(jpeg|png|webp)$/.test(photo.mime_type)) return res.sendStatus(404);
+  res.set({ 'Content-Type': photo.mime_type, 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+  res.send(photo.data);
+}));
+
 shopRouter.get('/img/:id', safe(async (req, res) => {
   if (!/^\d{1,18}$/.test(req.params.id)) return res.sendStatus(404);
   const { rows } = await db.query<{ data: Buffer; mime_type: string }>('SELECT data, mime_type FROM product_photos WHERE product_id = $1', [req.params.id]);
@@ -109,7 +119,20 @@ shopRouter.get('/img/:id', safe(async (req, res) => {
 
 shopRouter.get('/s/:slug', safe(async (req, res) => {
   const shop = await findShop(req.params.slug);
-  if (!shop) return notFound(res);
+  if (!shop) {
+    // A ready-made shop waiting for its seller to claim it.
+    const draft = await findOpenDraft(req.params.slug);
+    if (!draft) return notFound(res);
+    const items = await draftItems(draft.id);
+    return res.send(
+      shopPage({
+        shop: draft.name,
+        slug: draft.slug,
+        items: items.map((i) => ({ key: `d${i.id}`, name: i.name, label: i.label, price: i.price, soldOut: false, photo: i.hasPhoto ? `/img/d/${i.id}` : undefined })),
+        preview: { claimUrl: claimLink(draft.code) },
+      })
+    );
+  }
   const closed = closedReason(shop);
   if (closed) return res.send(messagePage(shop.name, `${closed} Contact the seller directly for now.`));
   res.send(shopPage({ shop: shop.name, slug: shop.slug!, items: await shopItems(shop.id) }));
@@ -191,3 +214,9 @@ shopRouter.post('/s/:slug/pay', safe(async (req, res) => {
     again('Paystack didn’t respond. Try again in a minute.');
   }
 }));
+
+/** wa.me link that opens the bot with "CLAIM <code>" typed in, or null if the bot's number isn't set. */
+export function claimLink(code: string): string | null {
+  const number = contactNumber('WHATSAPP_BOT_NUMBER');
+  return number ? `https://wa.me/${number}?text=${encodeURIComponent(`CLAIM ${code}`)}` : null;
+}

@@ -50,3 +50,21 @@ console.log('photos ok');
   assert.equal(displayPhone('447700900123'), '+447700900123');
 }
 console.log('posts and receipt details ok');
+
+// Ready-made shops for outreach: a preview that can't take orders, and a claim link.
+{
+  const { claimCode } = require('../src/db/drafts');
+  for (let i = 0; i < 50; i++) assert.match(claimCode(), /^[A-HJKMNP-Z2-9]{6}$/, 'claim codes avoid 0/O and 1/I/L');
+  const preview: string = shopPage({
+    shop: 'Kofi <Kicks>',
+    slug: 'kofi-kicks',
+    items: [{ key: 'd1', name: 'Slides', label: null, price: 120, soldOut: false }],
+    preview: { claimUrl: 'https://wa.me/233550000000?text=CLAIM%20K7M2QX' },
+  });
+  assert.ok(!preview.includes('<form') && !preview.includes('data-d="1"'), 'no ordering on a preview');
+  assert.ok(preview.includes('href="https://wa.me/233550000000?text=CLAIM%20K7M2QX"'), 'claim link');
+  assert.ok(preview.includes('content="noindex"'), 'kept out of search');
+  assert.ok(preview.includes('Kofi &lt;Kicks&gt;') && !preview.includes('<Kicks>'), 'name escaped');
+  assert.ok(!preview.includes('id="share"'), 'no Share button before it is claimed');
+}
+console.log('ready-made shops ok');

@@ -224,7 +224,7 @@ ${head}
   .picked:empty::before { content: "Nothing picked yet. Tap + on what you'd like."; color: var(--ink-soft); font-size: 0.9375rem; }
   /* Phones: the total and Continue stay in reach at the bottom. */
   .bar { position: sticky; bottom: 0; margin: 1rem -1rem 0; padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px)); background: var(--paper); border-top: 1px solid var(--rule); }
-  .bar button { margin-top: 0; font-size: min(1.0625rem, 4.6vw); padding-block: min(0.9375rem, 3.2vw); }
+  .bar button, .bar .button { margin-top: 0; font-size: min(1.0625rem, 4.6vw); padding-block: min(0.9375rem, 3.2vw); }
   @media (min-width: 48rem) { .bar { display: none; } }
   @media (max-width: 47.99rem) { .summary .go { display: none; } }
 
@@ -412,7 +412,16 @@ export interface ShopItem {
  * only; the server prices the order itself. Works without the script (the
  * order list just doesn't fill in live).
  */
-export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; quantities?: Record<string, number>; note?: string; error?: string }): string {
+export function shopPage(p: {
+  shop: string;
+  slug: string;
+  items: ShopItem[];
+  quantities?: Record<string, number>;
+  note?: string;
+  error?: string;
+  /** A ready-made shop waiting for its seller: prices only, no ordering, and a way to claim it. */
+  preview?: { claimUrl: string | null };
+}): string {
   const v = escapeHtml;
   // One row per product (items arrive sorted by product): its photo or a
   // lettered tile, its name, then each of its prices with a stepper.
@@ -437,7 +446,9 @@ export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; qua
           // With one price and no size there's nothing to name: just the price.
           const what = i.label ? `<span>${v(i.label)}</span><b>${money(i.price)}</b>` : `<b>${money(i.price)}</b>`;
           return `<li class="choice${i.soldOut ? ' out' : ''}${q ? ' on' : ''}"><div class="what">${what}</div>${
-            i.soldOut
+            p.preview
+              ? ''
+              : i.soldOut
               ? '<span class="soldout">Sold out</span>'
               : `<div class="step"><button type="button" data-d="-1" aria-label="One less ${v(label)}">−</button><input name="${v(i.key)}" type="number" inputmode="numeric" min="0" max="99" value="${q}" data-price="${i.price}" data-name="${v(label)}" aria-label="How many ${v(label)}"><button type="button" data-d="1" aria-label="One more ${v(label)}">+</button></div>`
           }</li>`;
@@ -448,7 +459,21 @@ export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; qua
     .join('');
   const shareText = `${p.shop}: order online and pay by MoMo or card ${publicUrl()}/s/${p.slug}`;
   const share = `<a class="share" id="share" href="https://wa.me/?text=${encodeURIComponent(shareText)}" data-text="${v(shareText)}" target="_blank" rel="noopener">${SHARE}Share</a>`;
-  const body = p.items.length
+  const body = p.preview
+    ? `<div class="split menu-first">
+      <section class="card" aria-label="What's available">
+        <div class="listhead"><h2>Available now</h2><span class="count">${forSale} ${forSale === 1 ? 'item' : 'items'}</span></div>
+        <ul class="goods">${rows}</ul>
+      </section>
+      <aside class="card summary" aria-label="Claim this shop">
+        <h2>Is this your shop?</h2>
+        <p style="margin-top:0.75rem">We made this page from your posts so you can see it working. It's free to claim: change anything from WhatsApp, and customers pay you by Mobile Money or card.</p>
+        ${p.preview.claimUrl ? `<a class="button go" href="${v(p.preview.claimUrl)}">Claim it on WhatsApp</a>` : ''}
+        <p class="fine">Not yours, or want it taken down? Reply to our message and we'll remove it.</p>
+      </aside>
+    </div>
+    ${p.preview.claimUrl ? `<div class="bar"><a class="button" href="${v(p.preview.claimUrl)}">Claim this shop</a></div>` : ''}`
+    : p.items.length
     ? `<form method="post" action="/s/${v(p.slug)}" novalidate>
     <div class="split menu-first">
       <section class="card" aria-label="What's available">
@@ -503,10 +528,10 @@ export function shopPage(p: { shop: string; slug: string; items: ShopItem[]; qua
   return layout(
     `${p.shop}`,
     `
-  <header class="shophead"><span class="avatar" aria-hidden="true">${v(initial(p.shop))}</span><div class="who"><h1>${v(p.shop)}</h1><p>Order here and pay by Mobile Money or card</p></div>${share}</header>
+  <header class="shophead"><span class="avatar" aria-hidden="true">${v(initial(p.shop))}</span><div class="who"><h1>${v(p.shop)}</h1><p>${p.preview ? 'Preview: not taking orders yet' : 'Order here and pay by Mobile Money or card'}</p></div>${p.preview ? '' : share}</header>
   ${body}
   ${SHARE_SCRIPT}`,
-    previewTags({ title: p.shop, description: shopBlurb(p.items), path: `/s/${p.slug}`, image: firstPhoto }),
+    previewTags({ title: p.shop, description: shopBlurb(p.items), path: `/s/${p.slug}`, image: firstPhoto }) + (p.preview ? '\n<meta name="robots" content="noindex">' : ''),
     true
   );
 }

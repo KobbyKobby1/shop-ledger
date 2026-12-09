@@ -1,5 +1,6 @@
 import { findBusinessByPhone, createBusiness, Business } from '../db/businesses';
 import { db, withTransaction } from '../db/pool';
+import { claimDraft } from '../db/drafts';
 import { splitCommand, closestMatch } from './parser';
 import { TIMEZONE } from './dates';
 import { handleSale } from './handlers/sale';
@@ -37,6 +38,8 @@ import { publicUrl } from '../payments/links';
 import { CommandHandler, Reply, ReplyOption } from './types';
 
 const HANDLERS: Record<string, CommandHandler> = {
+  // A ready-made shop can only go to a number that has none yet.
+  CLAIM: async (business) => `This number already runs ${business.name} on Shop Ledger. Send the CLAIM message from the number you want for the new shop.`,
   SALE: handleSale,
   EXPENSE: handleExpense,
   STOCK: handleStock,
@@ -239,7 +242,7 @@ function greeting(business: Business): Reply {
 }
 
 // Sign-up: the shop's name must not look like a command or a greeting.
-const COMMAND_WORDS = new Set([...Object.keys(HANDLERS), ...Object.keys(ALIASES), ...GREETINGS, 'HELP', 'REGISTER']);
+const COMMAND_WORDS = new Set([...Object.keys(HANDLERS), ...Object.keys(ALIASES), ...GREETINGS, 'HELP', 'REGISTER', 'CLAIM']);
 const ONBOARDING_HOURS = 24;
 
 /** Why a shop name won't do, or null if it's fine. */
@@ -276,12 +279,39 @@ async function welcome(phone: string, name: string): Promise<Reply> {
 }
 
 /**
+ * A seller claiming the shop page we made for them ("CLAIM K7M2QX"): their
+ * number becomes the shop's owner, with the products and prices already in.
+ */
+async function claimShop(phone: string, code: string): Promise<string | Reply> {
+  if (!code.trim()) return 'Send CLAIM and the code from the message we sent you, e.g.\nCLAIM K7M2QX';
+  const result = await claimDraft(phone, code);
+  if (!result.ok) {
+    if (result.reason === 'has-shop') return `This number already runs ${result.shop} on Shop Ledger. Send the CLAIM message from the number you want for the new shop.`;
+    if (result.reason === 'claimed') return 'That shop has already been claimed. If it’s yours and you didn’t claim it, reply here and we’ll sort it out.';
+    return `I can't find a shop with the code "${code.trim()}". Check the code in the message we sent you.`;
+  }
+  const reply = await welcome(phone, result.businessName);
+  return {
+    ...reply,
+    text: [
+      `It's yours! ${result.products} ${result.products === 1 ? 'product is' : 'products are'} already on your shop page:`,
+      `${publicUrl()}/s/${result.slug}`,
+      '',
+      'To start taking orders, tell me where to pay you: tap Get paid by MoMo.',
+      '',
+      reply.text,
+    ].join('\n'),
+  };
+}
+
+/**
  * Someone the bot doesn't know yet. "REGISTER Shop Name" still works; any
  * other first message starts a short chat that asks for the shop's name, and
  * the next message is taken as the name.
  */
 async function onboard(phone: string, text: string): Promise<string | Reply> {
   const { command, rest } = splitCommand(text);
+  if (command === 'CLAIM') return withTransaction(() => claimShop(phone, rest));
   if (command === 'REGISTER' && rest) {
     const problem = shopNameProblem(rest.trim());
     return problem ? problem : welcome(phone, rest.trim());

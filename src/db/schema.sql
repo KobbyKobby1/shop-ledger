@@ -470,3 +470,29 @@ END $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS sales_number ON sales;
 CREATE TRIGGER sales_number BEFORE INSERT ON sales FOR EACH ROW EXECUTE FUNCTION set_sale_number();
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_business_number ON sales (business_id, number);
+
+-- Ready-made shops for outreach: Shop Ledger builds a seller's shop page from
+-- their public posts before they sign up, and sends them the link. Anyone can
+-- view it, nobody can order from it; the seller claims it by sending
+-- "CLAIM <code>" from their WhatsApp, which turns it into a real shop.
+CREATE TABLE IF NOT EXISTS shop_drafts (
+  id           BIGSERIAL PRIMARY KEY,
+  code         TEXT NOT NULL UNIQUE,  -- what the seller sends to claim it
+  slug         TEXT NOT NULL UNIQUE,  -- /s/<slug>, kept when claimed
+  name         TEXT NOT NULL,
+  source       TEXT,                  -- where we found them, e.g. instagram.com/amastyles
+  contact      TEXT,                  -- their number, if we have it
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  claimed_by   BIGINT REFERENCES businesses(id) ON DELETE SET NULL,
+  claimed_at   TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS shop_draft_items (
+  id          BIGSERIAL PRIMARY KEY,
+  draft_id    BIGINT NOT NULL REFERENCES shop_drafts(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  label       TEXT,
+  price       NUMERIC(12,2) NOT NULL CHECK (price > 0),
+  photo       BYTEA,
+  photo_type  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_shop_draft_items_draft ON shop_draft_items (draft_id);
