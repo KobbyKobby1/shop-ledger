@@ -14,8 +14,10 @@ import { shopFixturesRouter } from './web/shop-fixtures';
 import { securityHeaders } from './web/headers';
 import { isLocalSetup } from './whatsapp/client';
 import { pool } from './db/pool';
+import { installErrorAlerts } from './ops/alerts';
 
 dotenv.config();
+installErrorAlerts(); // errors also go to ALERT_WEBHOOK_URL, if set
 
 const app = express();
 app.disable('x-powered-by'); // don't advertise the framework
