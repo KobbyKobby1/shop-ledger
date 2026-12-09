@@ -3,6 +3,7 @@ import { db } from './pool';
 import { createBusiness } from './businesses';
 import { findOrCreateProduct, setPrices } from './products';
 import { slugify } from '../payments/shop';
+import { internationalPhone } from '../commands/parser';
 
 export interface DraftInput {
   name: string;
@@ -17,8 +18,19 @@ export interface Draft {
   code: string;
   slug: string;
   name: string;
+  contact: string | null; // the seller's WhatsApp number (233...), when we know it
   claimed_by: number | null;
 }
+
+const COLS = 'id, code, slug, name, contact, claimed_by';
+
+/**
+ * Wrong codes: one number gets 5 tries; the draft itself locks after 20 from
+ * anyone, so guessing from many numbers fails too, while one stranger can't
+ * lock the real seller out.
+ */
+export const TRIES_PER_NUMBER = 5;
+export const MAX_WRONG_CODES = 20;
 
 export interface DraftItem {
   id: number;
@@ -49,8 +61,8 @@ export async function createDraft(input: DraftInput): Promise<Draft> {
   const slug = await freeSlug(input.slug || input.name);
   const { rows } = await db.query<Draft>(
     `INSERT INTO shop_drafts (code, slug, name, source, contact) VALUES ($1, $2, $3, $4, $5)
-     RETURNING id, code, slug, name, claimed_by`,
-    [claimCode(), slug, input.name.trim(), input.source ?? null, input.contact ?? null]
+     RETURNING ${COLS}`,
+    [claimCode(), slug, input.name.trim(), input.source ?? null, input.contact ? internationalPhone(input.contact) ?? null : null]
   );
   for (const i of input.items) {
     await db.query(
@@ -64,7 +76,7 @@ export async function createDraft(input: DraftInput): Promise<Draft> {
 /** A draft still waiting to be claimed, by its page address. */
 export async function findOpenDraft(slug: string): Promise<Draft | null> {
   const { rows } = await db.query<Draft>(
-    'SELECT id, code, slug, name, claimed_by FROM shop_drafts WHERE slug = $1 AND claimed_at IS NULL',
+    `SELECT ${COLS} FROM shop_drafts WHERE slug = $1 AND claimed_at IS NULL`,
     [slug]
   );
   return rows[0] ?? null;
@@ -87,27 +99,56 @@ export async function draftPhoto(itemId: string): Promise<{ data: Buffer; mime_t
   return rows[0] ?? null;
 }
 
+/** An open draft that a claim names, by its page address or its code; locked ones too. */
+export async function findDraftToClaim(slugOrCode: string): Promise<(Draft & { locked: boolean; claimed: boolean }) | null> {
+  const word = slugOrCode.trim();
+  const { rows } = await db.query<Draft & { locked: boolean; claimed: boolean }>(
+    `SELECT ${COLS}, locked_at IS NOT NULL AS locked, claimed_at IS NOT NULL AS claimed FROM shop_drafts
+     WHERE slug = lower($1) OR code = upper($1) ORDER BY claimed_at IS NULL DESC, id DESC LIMIT 1`,
+    [word]
+  );
+  return rows[0] ?? null;
+}
+
+/** The open draft made for this number, if we had their number. */
+export async function draftForContact(phone: string): Promise<Draft | null> {
+  const { rows } = await db.query<Draft>(
+    `SELECT ${COLS} FROM shop_drafts WHERE contact = $1 AND claimed_at IS NULL AND locked_at IS NULL ORDER BY id DESC LIMIT 1`,
+    [phone]
+  );
+  return rows[0] ?? null;
+}
+
+/** Counts a wrong code against the draft; true when that locked it. */
+export async function wrongCode(draftId: number): Promise<boolean> {
+  const { rows } = await db.query<{ wrong_codes: number }>(
+    `UPDATE shop_drafts SET wrong_codes = wrong_codes + 1,
+       locked_at = CASE WHEN wrong_codes + 1 >= $2 THEN now() ELSE locked_at END
+     WHERE id = $1 RETURNING wrong_codes`,
+    [draftId, MAX_WRONG_CODES]
+  );
+  return (rows[0]?.wrong_codes ?? MAX_WRONG_CODES) >= MAX_WRONG_CODES;
+}
+
 export type ClaimResult =
   | { ok: true; businessName: string; slug: string; products: number }
-  | { ok: false; reason: 'unknown' | 'claimed' | 'has-shop'; shop?: string };
+  | { ok: false; reason: 'gone' | 'has-shop'; shop?: string };
 
 /**
  * The seller's number takes the draft: a new shop with the draft's name, page
- * address, products, prices and photos. Run inside the command's transaction,
- * so a half-made shop is never left behind; the lock stops two numbers
- * claiming one draft at once.
+ * address, products, prices and photos. Who may claim is checked by the
+ * caller. Run inside the command's transaction, so a half-made shop is never
+ * left behind; the lock stops two numbers claiming one draft at once.
  */
-export async function claimDraft(phone: string, code: string): Promise<ClaimResult> {
+export async function claimDraft(phone: string, draftId: number): Promise<ClaimResult> {
   const { rows: own } = await db.query<{ name: string }>('SELECT name FROM businesses WHERE owner_whatsapp_number = $1', [phone]);
   if (own[0]) return { ok: false, reason: 'has-shop', shop: own[0].name };
-  const { rows } = await db.query<Draft & { claimed_at: Date | null }>(
-    'SELECT id, code, slug, name, claimed_by, claimed_at FROM shop_drafts WHERE code = $1 FOR UPDATE',
-    [code.trim().toUpperCase()]
+  const { rows } = await db.query<Draft>(
+    `SELECT ${COLS} FROM shop_drafts WHERE id = $1 AND claimed_at IS NULL AND locked_at IS NULL FOR UPDATE`,
+    [draftId]
   );
   const draft = rows[0];
-  if (!draft) return { ok: false, reason: 'unknown' };
-  if (draft.claimed_at) return { ok: false, reason: 'claimed' };
-
+  if (!draft) return { ok: false, reason: 'gone' };
   const business = await createBusiness(phone, draft.name);
   await db.query('UPDATE businesses SET slug = $2 WHERE id = $1', [business.id, draft.slug]);
   const { rows: items } = await db.query<{ name: string; label: string | null; price: string; photo: Buffer | null; photo_type: string | null }>(

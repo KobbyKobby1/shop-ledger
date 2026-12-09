@@ -58,15 +58,18 @@ async function main() {
   }
   const draft = await createDraft(input);
   const page = `${publicUrl()}/s/${draft.slug}`;
-  const claim = claimLink(draft.code);
-  console.log(`\nMade: ${draft.name}\nPage:  ${page}\nCode:  ${draft.code}\nClaim: ${claim ?? '(set WHATSAPP_BOT_NUMBER to get a claim link)'}\n`);
+  const claim = claimLink(draft.slug) ?? `(set WHATSAPP_BOT_NUMBER to get a claim link)`;
+  const locked = draft.contact
+    ? `Only ${draft.contact} can claim it: a message from that number is all it takes, no code.`
+    : `Claiming needs the code ${draft.code}. Send it only in your private message (Instagram DM), never in a public post.`;
+  console.log(`\nMade: ${draft.name}\nPage:  ${page}\nClaim: ${claim}\n${locked}\n`);
   console.log('Message to send them:\n');
   console.log(
     [
       `Hi ${draft.name}, I put your products on a shop page so your customers can order and pay you by MoMo or card in a few taps:`,
       page,
       '',
-      `It's free to try, and it's yours if you want it: ${claim ?? `send CLAIM ${draft.code} to our WhatsApp`}`,
+      `It's free to try, and it's yours if you want it. Tap "Claim this shop" on the page${draft.contact ? '.' : `, and when it asks, send this code: ${draft.code}`}`,
       '',
       'If you’d rather I took it down, just say so.',
       '',

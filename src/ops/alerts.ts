@@ -50,11 +50,23 @@ async function post(url: string, body: string) {
   await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(5_000) });
 }
 
+let alerter: ((message: string) => boolean) | null = null;
+
+/**
+ * Something you should look at that isn't an error, such as a shop being
+ * claimed: logged, and sent to the alert webhook when one is set.
+ */
+export function notifyAdmin(message: string): void {
+  console.log(message);
+  alerter?.(message);
+}
+
 /** Forwards console.error to the alert webhook, when one is set. */
 export function installErrorAlerts(): void {
   const url = process.env.ALERT_WEBHOOK_URL;
   if (!url) return;
   const alert = makeAlerter(url, process.env.ALERT_LABEL || 'Shop Ledger');
+  alerter = alert;
   const original = console.error.bind(console);
   console.error = (...args: unknown[]) => {
     original(...args);

@@ -129,7 +129,7 @@ shopRouter.get('/s/:slug', safe(async (req, res) => {
         shop: draft.name,
         slug: draft.slug,
         items: items.map((i) => ({ key: `d${i.id}`, name: i.name, label: i.label, price: i.price, soldOut: false, photo: i.hasPhoto ? `/img/d/${i.id}` : undefined })),
-        preview: { claimUrl: claimLink(draft.code) },
+        preview: { claimUrl: claimLink(draft.slug) },
       })
     );
   }
@@ -215,8 +215,12 @@ shopRouter.post('/s/:slug/pay', safe(async (req, res) => {
   }
 }));
 
-/** wa.me link that opens the bot with "CLAIM <code>" typed in, or null if the bot's number isn't set. */
-export function claimLink(code: string): string | null {
+/**
+ * wa.me link that opens the bot with "CLAIM <word>" typed in, or null if the
+ * bot's number isn't set. The page's button uses the page address, never the
+ * code: the code only travels in our private message.
+ */
+export function claimLink(word: string): string | null {
   const number = contactNumber('WHATSAPP_BOT_NUMBER');
-  return number ? `https://wa.me/${number}?text=${encodeURIComponent(`CLAIM ${code}`)}` : null;
+  return number ? `https://wa.me/${number}?text=${encodeURIComponent(`CLAIM ${word}`)}` : null;
 }

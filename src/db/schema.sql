@@ -496,3 +496,8 @@ CREATE TABLE IF NOT EXISTS shop_draft_items (
   photo_type  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_shop_draft_items_draft ON shop_draft_items (draft_id);
+-- Claiming is checked: a draft with the seller's number only goes to that
+-- number; one without needs the code from our private message, and locks
+-- after 5 wrong codes.
+ALTER TABLE shop_drafts ADD COLUMN IF NOT EXISTS wrong_codes INT NOT NULL DEFAULT 0;
+ALTER TABLE shop_drafts ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ;

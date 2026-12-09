@@ -1,6 +1,7 @@
 import { findBusinessByPhone, createBusiness, Business } from '../db/businesses';
 import { db, withTransaction } from '../db/pool';
-import { claimDraft } from '../db/drafts';
+import { claimDraft, draftForContact, findDraftToClaim, MAX_WRONG_CODES, TRIES_PER_NUMBER, wrongCode } from '../db/drafts';
+import { notifyAdmin } from '../ops/alerts';
 import { splitCommand, closestMatch } from './parser';
 import { TIMEZONE } from './dates';
 import { handleSale } from './handlers/sale';
@@ -279,17 +280,83 @@ async function welcome(phone: string, name: string): Promise<Reply> {
 }
 
 /**
- * A seller claiming the shop page we made for them ("CLAIM K7M2QX"): their
- * number becomes the shop's owner, with the products and prices already in.
+ * A seller claiming the shop page we made for them. Who may claim it:
+ * - a draft made with the seller's WhatsApp number goes only to that number
+ *   (Meta vouches for the number every message comes from);
+ * - a draft without one needs the code that went only in our private message
+ *   (an Instagram DM), never on the page; 5 wrong codes lock it.
+ * "CLAIM kofi-kicks" (the page's button) or "CLAIM K7M2QX" (the code itself).
  */
-async function claimShop(phone: string, code: string): Promise<string | Reply> {
-  if (!code.trim()) return 'Send CLAIM and the code from the message we sent you, e.g.\nCLAIM K7M2QX';
-  const result = await claimDraft(phone, code);
-  if (!result.ok) {
-    if (result.reason === 'has-shop') return `This number already runs ${result.shop} on Shop Ledger. Send the CLAIM message from the number you want for the new shop.`;
-    if (result.reason === 'claimed') return 'That shop has already been claimed. If it’s yours and you didn’t claim it, reply here and we’ll sort it out.';
-    return `I can't find a shop with the code "${code.trim()}". Check the code in the message we sent you.`;
+async function claimShop(phone: string, arg: string): Promise<string | Reply> {
+  if (!arg.trim()) return 'Send CLAIM and the code from the message we sent you, e.g.\nCLAIM K7M2QX';
+  const draft = await findDraftToClaim(arg);
+  if (!draft) return `I can't find a shop called "${arg.trim()}". Check the link or code in the message we sent you.`;
+  if (draft.claimed) return 'That shop has already been claimed. If it’s yours and you didn’t claim it, reply here and we’ll sort it out.';
+  if (draft.locked) return 'That shop is locked after too many wrong codes. Reply to our message and we’ll sort it out.';
+  if (draft.contact) {
+    if (draft.contact !== phone) {
+      notifyAdmin(`Claim refused: ${phone} tried to claim ${draft.name} (/s/${draft.slug}), which is kept for ${draft.contact}.`);
+      return `${draft.name} can only be claimed from the seller's own WhatsApp number. If that's you on another number, reply to our message.`;
+    }
+    return finishClaim(phone, draft.id, draft.name);
   }
+  if (draft.code === arg.trim().toUpperCase()) return finishClaim(phone, draft.id, draft.name);
+  // A number that used up its tries waits a day; asking again doesn't reset them.
+  const { rows: before } = await db.query<{ kind: string; ref_id: string }>(
+    `SELECT kind, ref_id FROM conversation_state WHERE phone = $1 AND kind IN ('claim', 'claim-blocked') AND expires_at > now()`,
+    [phone]
+  );
+  const same = before[0] && before[0].ref_id.split(':')[0] === String(draft.id) ? before[0] : null;
+  if (same?.kind === 'claim-blocked') return 'Too many wrong codes from this number. Reply to our message on Instagram and we’ll help you claim it.';
+  if (same) return `To claim ${draft.name}, send the 6-character code from the message we sent you on Instagram.`;
+  await db.query(
+    `INSERT INTO conversation_state (phone, kind, ref_id, expires_at) VALUES ($1, 'claim', $2, now() + interval '30 minutes')
+     ON CONFLICT (phone) DO UPDATE SET kind = EXCLUDED.kind, ref_id = EXCLUDED.ref_id, expires_at = EXCLUDED.expires_at`,
+    [phone, `${draft.id}:0`]
+  );
+  return `To claim ${draft.name}, send the 6-character code from the message we sent you on Instagram.`;
+}
+
+/** The code typed after "CLAIM kofi-kicks". `state` is "<draft id>:<wrong tries from this number>". */
+async function claimCodeReply(phone: string, state: string, text: string): Promise<string | Reply> {
+  const [draftId, triedText] = state.split(':');
+  const tried = Number(triedText) || 0;
+  const { rows } = await db.query<{ id: string; code: string; name: string; slug: string }>(
+    'SELECT id, code, name, slug FROM shop_drafts WHERE id = $1 AND claimed_at IS NULL AND locked_at IS NULL',
+    [draftId]
+  );
+  const draft = rows[0];
+  const done = () => db.query('DELETE FROM conversation_state WHERE phone = $1', [phone]);
+  if (!draft) {
+    await done();
+    return 'That shop can’t be claimed any more. Reply to our message if it’s yours.';
+  }
+  const typed = text.trim().toUpperCase().replace(/^CLAIM\s+/, '').replace(/\s+/g, '');
+  if (typed === draft.code) return finishClaim(phone, Number(draft.id), draft.name);
+  const lockedNow = await wrongCode(Number(draft.id));
+  const left = TRIES_PER_NUMBER - (tried + 1);
+  if (lockedNow) {
+    await done();
+    notifyAdmin(`Shop locked after ${MAX_WRONG_CODES} wrong codes: ${draft.name} (/s/${draft.slug}), last from ${phone}.`);
+    return 'That’s not the code, and the shop is now locked to keep it safe. Reply to our message and we’ll sort it out.';
+  }
+  if (left <= 0) {
+    await db.query(`UPDATE conversation_state SET kind = 'claim-blocked', expires_at = now() + interval '1 day' WHERE phone = $1`, [phone]);
+    notifyAdmin(`${phone} sent ${TRIES_PER_NUMBER} wrong codes for ${draft.name} (/s/${draft.slug}).`);
+    return 'That’s not the code either. Reply to our message on Instagram and we’ll help you claim it.';
+  }
+  await db.query(`UPDATE conversation_state SET ref_id = $2 WHERE phone = $1`, [phone, `${draft.id}:${tried + 1}`]);
+  return `That’s not the code. Check our message on Instagram and send it again (${left} ${left === 1 ? 'try' : 'tries'} left).`;
+}
+
+async function finishClaim(phone: string, draftId: number, name: string): Promise<string | Reply> {
+  const result = await claimDraft(phone, draftId);
+  if (!result.ok) {
+    if (result.reason === 'has-shop') return `This number already runs ${result.shop} on Shop Ledger. Send the claim from the number you want for the new shop.`;
+    return `${name} can’t be claimed any more. Reply to our message if it’s yours.`;
+  }
+  await db.query('DELETE FROM conversation_state WHERE phone = $1', [phone]);
+  notifyAdmin(`Shop claimed: ${result.businessName} (/s/${result.slug}) by ${phone}.`);
   const reply = await welcome(phone, result.businessName);
   return {
     ...reply,
@@ -312,6 +379,19 @@ async function claimShop(phone: string, code: string): Promise<string | Reply> {
 async function onboard(phone: string, text: string): Promise<string | Reply> {
   const { command, rest } = splitCommand(text);
   if (command === 'CLAIM') return withTransaction(() => claimShop(phone, rest));
+  const { rows: pending } = await db.query<{ ref_id: string }>(
+    `SELECT ref_id FROM conversation_state WHERE phone = $1 AND kind = 'claim' AND expires_at > now()`,
+    [phone]
+  );
+  if (pending[0]) return withTransaction(() => claimCodeReply(phone, pending[0].ref_id, text));
+  // We made a shop for this number: offer it before asking for a shop name.
+  const made = await draftForContact(phone);
+  if (made) {
+    return {
+      text: `Hi! We made a shop page for ${made.name}:\n${publicUrl()}/s/${made.slug}\n\nIt's free, and it's yours if you want it.`,
+      options: [{ id: `CLAIM ${made.slug}`, title: 'Claim my shop' }],
+    };
+  }
   if (command === 'REGISTER' && rest) {
     const problem = shopNameProblem(rest.trim());
     return problem ? problem : welcome(phone, rest.trim());
